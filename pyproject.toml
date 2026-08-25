@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "steam-notion-game-sync"
+version = "0.1.0"
+description = "Synchronize a Steam library to a user-configurable Notion game database."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Steam Notion Game Sync contributors" }]
+keywords = ["steam", "notion", "sync"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+]
+
+[project.urls]
+Homepage = "https://github.com/NAMUkosha/steam-notion-game-sync"
+Issues = "https://github.com/NAMUkosha/steam-notion-game-sync/issues"
+
+[project.scripts]
+steam-notion-sync = "steam_notion_sync.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
