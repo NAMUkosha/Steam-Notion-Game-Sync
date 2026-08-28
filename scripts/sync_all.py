@@ -1,49 +1,35 @@
-"""Idempotently create/update all Steam games in the configured Notion source."""
-
-import time
-from datetime import datetime
-from zoneinfo import ZoneInfo
+"""Idempotently create/update changed Steam games in the configured Notion source."""
 
 from steam_notion_sync.config import NotionConfig, SteamConfig, load_dotenv
-from steam_notion_sync.notion import NotionClient
+from steam_notion_sync.service import NotionTarget, SteamLibrary, execute_sync, preview_sync
 from steam_notion_sync.steam import SteamClient
-
-
-def app_id_from_page(page: dict) -> int | None:
-    value = page.get("properties", {}).get("Steam AppID", {}).get("number")
-    return int(value) if value is not None else None
 
 
 def main() -> None:
     load_dotenv()
     steam_config = SteamConfig.from_env()
     notion_config = NotionConfig.from_env(require_data_source=True)
-    notion = NotionClient(notion_config.token)
-
     games = SteamClient(steam_config.api_key).get_owned_games(steam_config.steam_id)
-    pages = notion.query_pages(notion_config.data_source_id)
-    existing = {
-        app_id: page
-        for page in pages
-        if (app_id := app_id_from_page(page)) is not None
-    }
-    today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
-    created = updated = 0
+    target = NotionTarget("", notion_config.data_source_id, "Steam 游戏库")
+    library = SteamLibrary(steam_config.steam_id, games)
+    preview = preview_sync(library, notion_config.token, target)
+    counts = preview.as_counts()
+    print(
+        f"Preview: {counts['create']} new, {counts['update']} changed, "
+        f"{counts['unchanged']} unchanged."
+    )
 
-    print(f"Syncing {len(games)} Steam games; {len(existing)} existing Notion rows.")
-    for index, game in enumerate(games, start=1):
-        page = existing.get(game.app_id)
-        if page:
-            notion.update_game_page(page["id"], game)
-            updated += 1
-        else:
-            notion.create_game_page(notion_config.data_source_id, game, today)
-            created += 1
-        if index % 25 == 0 or index == len(games):
-            print(f"Progress: {index}/{len(games)} (created {created}, updated {updated})")
-        time.sleep(0.36)
+    def progress(current, total, result) -> None:
+        if current % 25 == 0 or current == total:
+            print(f"Progress: {current}/{total}")
 
-    print(f"Sync complete: created {created}, updated {updated}, total {len(games)}.")
+    result = execute_sync(preview, notion_config.token, target, progress)
+    print(
+        f"Sync complete: created {result.created}, updated {result.updated}, "
+        f"unchanged {result.unchanged}, failed {len(result.failures)}."
+    )
+    if result.failures:
+        raise RuntimeError("Some games could not be synchronized; review the output above.")
 
 
 if __name__ == "__main__":

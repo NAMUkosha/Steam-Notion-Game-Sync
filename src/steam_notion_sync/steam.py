@@ -19,6 +19,28 @@ class SteamClient:
     api_key: str
     timeout_seconds: int = 30
     endpoint: str = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
+    vanity_endpoint: str = "https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/"
+
+    def resolve_vanity_url(self, vanity_name: str) -> str:
+        query = urlencode({"key": self.api_key, "vanityurl": vanity_name})
+        request = Request(
+            f"{self.vanity_endpoint}?{query}",
+            headers={"User-Agent": "steam-notion-game-sync/0.1"},
+        )
+        try:
+            with urlopen(request, timeout=self.timeout_seconds) as response:
+                payload: dict[str, Any] = json.load(response)
+        except HTTPError as error:
+            if error.code in (401, 403):
+                raise SteamAPIError("Steam rejected the API key.") from error
+            raise SteamAPIError(f"Steam API returned HTTP {error.code}.") from error
+        except (URLError, TimeoutError, json.JSONDecodeError) as error:
+            raise SteamAPIError("Could not resolve the Steam profile URL.") from error
+        result = payload.get("response", {})
+        steam_id = str(result.get("steamid", ""))
+        if result.get("success") != 1 or not steam_id:
+            raise SteamAPIError("Steam could not find that custom profile URL.")
+        return steam_id
 
     def get_owned_games(
         self, steam_id: str, *, include_played_free_games: bool = True
@@ -57,4 +79,3 @@ class SteamClient:
 
         games = [SteamGame.from_api(item) for item in raw_games]
         return sorted(games, key=lambda game: game.name.casefold())
-

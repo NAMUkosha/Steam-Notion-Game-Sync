@@ -1,6 +1,7 @@
 # Steam–Notion Game Data Sync
 
-Synchronize a public Steam library into a structured Notion game database.
+Synchronize a public Steam library into a structured Notion game database from
+a private local web app.
 
 The project imports stable Steam metadata, keeps playtime current, adds Steam artwork, and optionally collects localized popular store tags. It is designed around a strict ownership rule: the sync updates machine-owned fields while leaving ratings, reviews, prices, and personal progress untouched.
 
@@ -16,7 +17,10 @@ The project imports stable Steam metadata, keeps playtime current, adds Steam ar
 - Preserves user-managed Notion properties.
 - Supports rerunning after network interruptions.
 - Caches store tags locally to reduce repeated requests.
-- Uses only the Python standard library at runtime.
+- Includes a guided local web interface with connection tests, a read-only
+  change preview, progress reporting, and incremental updates.
+- Accepts Steam profile and Notion links; users do not need to extract internal
+  IDs by hand.
 
 ## What the sync does not know
 
@@ -34,7 +38,16 @@ Popular store tags are read from public Steam store pages because they are not i
 
 ## Quick start
 
-### 1. Clone and install
+### 1. Install
+
+For most users, install directly from GitHub with
+[pipx](https://pipx.pypa.io/stable/):
+
+```bash
+pipx install git+https://github.com/NAMUkosha/steam-notion-game-sync.git
+```
+
+For development, clone and install an editable copy:
 
 ```bash
 git clone https://github.com/NAMUkosha/steam-notion-game-sync.git
@@ -46,7 +59,38 @@ python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-### 2. Create the local configuration file
+### 2. Start the local web app
+
+```bash
+steam-notion-sync web
+```
+
+The app opens `http://127.0.0.1:8765/` and guides you through Steam validation,
+Notion setup, a read-only preview, and confirmed synchronization. Use
+`steam-notion-sync web --no-browser` if you do not want it to open a browser.
+
+Credentials are held only in process memory. They are not written to `.env`,
+cookies, browser storage, or application logs, and disappear when the process
+stops.
+
+### 3. Complete the guided setup
+
+You will need:
+
+- A Steam Web API key and a public profile URL (`/profiles/...` or `/id/...`).
+- A Notion internal integration token.
+- Either a Notion page link where the app may create a database, or an existing
+  compatible database link.
+
+Share the target page or database with the Notion integration before connecting.
+The app will report missing or incorrectly typed properties for existing databases.
+
+## Legacy scripts and automation
+
+The `.env` workflow remains supported for command-line scripts and GitHub Actions.
+The web app deliberately does not read or overwrite `.env`.
+
+### 1. Create the local configuration file
 
 ```bash
 cp .env.example .env
@@ -65,7 +109,7 @@ NOTION_DATA_SOURCE_ID=the_data_source_to_synchronize
 
 See [Configuration](docs/CONFIGURATION.md) for instructions on obtaining every value.
 
-### 3. Verify Steam access without writing to Notion
+### 2. Verify Steam access without writing to Notion
 
 ```bash
 steam-notion-sync steam-check --limit 20
@@ -79,7 +123,7 @@ steam-notion-sync steam-check --limit 0
 
 This command is read-only and does not require Notion configuration.
 
-### 4. Prepare Notion
+### 3. Prepare Notion
 
 Create an empty Notion page, share it with the internal integration, and put its page ID in `NOTION_PARENT_PAGE_ID`. Then create the project database:
 
@@ -91,7 +135,7 @@ The command prints a `NOTION_DATA_SOURCE_ID`. Copy that complete line into `.env
 
 If you already have a compatible database, share the database with the integration and set `NOTION_DATA_SOURCE_ID` directly. Property names and types must match the schema below.
 
-### 5. Inspect access and schema
+### 4. Inspect access and schema
 
 ```bash
 python scripts/inspect_notion.py
@@ -99,7 +143,7 @@ python scripts/inspect_notion.py
 
 The command lists accessible data sources and their property types. It never prints the Notion token.
 
-### 6. Synchronize the library
+### 5. Synchronize the library
 
 ```bash
 python scripts/sync_all.py
@@ -107,7 +151,7 @@ python scripts/sync_all.py
 
 The initial run may take several minutes because Notion pages are written individually and API rate limits are respected. Reruns are idempotent: existing rows are matched by `Steam AppID` and updated.
 
-### 7. Add Simplified Chinese tags
+### 6. Add Simplified Chinese tags
 
 ```bash
 python scripts/sync_tags.py
@@ -115,7 +159,7 @@ python scripts/sync_tags.py
 
 This reads the public Simplified Chinese Steam store page for each game and writes up to six popular tags to `游戏标签`. Results are cached in `.tag-cache.json`, which is ignored by Git.
 
-### 8. Verify the result
+### 7. Verify the result
 
 ```bash
 python scripts/verify_sync.py
@@ -129,21 +173,26 @@ The bootstrap script creates the following properties:
 
 | Property | Type | Managed by sync | Purpose |
 |---|---|---:|---|
-| `游戏名称` | Title | Yes | Steam game name |
-| `Steam AppID` | Number | Yes | Stable identity and deduplication key |
-| `游戏平台` | Select | Yes | Set to `Steam` |
-| `游戏时长(h)` | Number | Yes | Lifetime playtime in hours |
-| `最近游玩` | Date | Yes | Last-played timestamp returned by Steam |
-| `Steam 链接` | URL | Yes | Store page URL |
+| `游戏别名` | Rich text | No | Personal or localized game name |
 | `封面` | Files | Yes | Steam horizontal artwork for Gallery cards |
+| `游戏平台` | Select | Yes | Set to `Steam` |
+| `游玩状态` | Select | No | Personal progress |
+| `简评` | Rich text | No | Personal review |
+| `游戏时长(h)` | Number | Yes | Lifetime playtime in hours |
 | `首次同步` | Date | Create only | First discovery date, not purchase date |
 | `游戏标签` | Multi-select | Optional | Up to six Simplified Chinese store tags |
-| `游玩状态` | Select | No | Personal progress |
-| `评分` | Number | No | Personal rating |
-| `简评` | Rich text | No | Personal review |
+| `最近游玩` | Date | Yes | Last-played timestamp returned by Steam |
+| `Steam 链接` | URL | Yes | Store page URL |
 | `购买价格` | Number | No | Personal purchase record |
+| `评分` | Number | No | Personal rating |
+| `Steam AppID` | Number | Yes | Stable identity and deduplication key |
+| `游戏名称` | Title | Yes | Steam game name |
 
-The regular sync updates only machine-managed properties. It does not clear or replace the user-managed properties.
+The table above follows the data source property order returned by the current
+Notion database. The regular sync updates only machine-managed properties. It
+does not clear or replace `游戏别名`, `游玩状态`, `简评`, `购买价格`, or `评分`.
+The visible column order of a particular Notion view is view-specific and must
+be rearranged in the Notion UI when needed.
 
 ## Gallery artwork
 
@@ -202,12 +251,26 @@ See [Contributing](CONTRIBUTING.md) before submitting a change.
 - `.env` is ignored by Git.
 - `.env.example` contains placeholders only.
 - API keys are read from environment variables and are never intentionally logged.
+- Web credentials exist only in memory for the current process and password
+  inputs are never placed in URLs or browser persistence.
+- The web server binds only to `127.0.0.1` and protects API calls with a random
+  per-launch session token.
 - Steam profiles and game libraries can reveal personal interests and activity. Do not commit exports, caches, screenshots, or debug logs from a real account.
 - If a credential is accidentally committed, revoke/rotate it immediately; deleting the latest file is not sufficient because Git history retains it.
 
 Read [SECURITY.md](SECURITY.md) for reporting and credential-response guidance.
 
+## Troubleshooting
+
+- **Steam returns no games:** make the profile and **Game details** public, then retry.
+- **Steam custom link cannot be resolved:** verify the API key and use the full
+  `steamcommunity.com/id/...` URL.
+- **Notion returns 404 or permission denied:** open the page/database in Notion,
+  choose **Connections**, and add the integration tied to the supplied token.
+- **Database fields are incompatible:** use the exact names and types listed in
+  the schema below, or choose the create-new-database flow.
+- **Port 8765 is busy:** run `steam-notion-sync web --port 8766`.
+
 ## License
 
 Released under the [MIT License](LICENSE).
-

@@ -11,29 +11,41 @@ from .steam import SteamAPIError, SteamClient
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="steam-notion-sync",
-        description="Safely preview Steam games before syncing them to Notion.",
+        description="Import and synchronize a Steam library with Notion.",
     )
-    parser.add_argument(
-        "command",
-        choices=("steam-check",),
-        help="steam-check reads Steam only and never writes to Notion.",
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    check = subparsers.add_parser(
+        "steam-check", help="Read Steam only and preview games from .env."
     )
-    parser.add_argument(
+    check.add_argument(
         "--limit",
         type=int,
         default=20,
         help="Number of games to print (default: 20; use 0 for all).",
     )
-    parser.add_argument(
+    check.add_argument(
         "--exclude-free",
         action="store_true",
         help="Exclude played free games from the Steam response.",
     )
+    web = subparsers.add_parser("web", help="Start the private local web app.")
+    web.add_argument("--port", type=int, default=8765, help="Local port (default: 8765).")
+    web.add_argument("--no-browser", action="store_true", help="Do not open a browser automatically.")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "web":
+        try:
+            from .web import run_web
+
+            run_web(port=args.port, open_browser=not args.no_browser)
+        except (RuntimeError, OSError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        return 0
+
     load_dotenv()
     try:
         config = SteamConfig.from_env()
@@ -65,4 +77,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

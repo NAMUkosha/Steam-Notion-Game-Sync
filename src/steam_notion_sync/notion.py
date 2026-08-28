@@ -10,6 +10,39 @@ from urllib.request import Request, urlopen
 from .models import SteamGame
 
 
+# Keep this in the same order as the current "Steam 游戏库" data source.  Notion
+# preserves this schema order for page properties, although an individual view's
+# visible column order may still be customized in the Notion UI.
+GAME_DATABASE_PROPERTIES: dict[str, dict[str, Any]] = {
+    "游戏别名": {"rich_text": {}},
+    "封面": {"files": {}},
+    "游戏平台": {
+        "select": {"options": [{"name": "Steam", "color": "blue"}]}
+    },
+    "游玩状态": {
+        "select": {
+            "options": [
+                {"name": "未开始", "color": "gray"},
+                {"name": "游玩中", "color": "blue"},
+                {"name": "已通关", "color": "green"},
+                {"name": "搁置", "color": "yellow"},
+                {"name": "弃坑", "color": "red"},
+            ]
+        }
+    },
+    "简评": {"rich_text": {}},
+    "游戏时长(h)": {"number": {"format": "number"}},
+    "首次同步": {"date": {}},
+    "游戏标签": {"multi_select": {"options": []}},
+    "最近游玩": {"date": {}},
+    "Steam 链接": {"url": {}},
+    "购买价格": {"number": {"format": "yuan"}},
+    "评分": {"number": {"format": "number"}},
+    "Steam AppID": {"number": {"format": "number"}},
+    "游戏名称": {"title": {}},
+}
+
+
 class NotionAPIError(RuntimeError):
     """Raised when Notion cannot return a usable API response."""
 
@@ -82,6 +115,12 @@ class NotionClient:
     def retrieve_data_source(self, data_source_id: str) -> dict[str, Any]:
         return self._request("GET", f"/data_sources/{data_source_id}")
 
+    def retrieve_database(self, database_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/databases/{database_id}")
+
+    def retrieve_page(self, page_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/pages/{page_id}")
+
     def update_data_source_properties(
         self, data_source_id: str, properties: dict[str, Any]
     ) -> dict[str, Any]:
@@ -118,33 +157,7 @@ class NotionClient:
                 "is_inline": True,
                 "icon": {"type": "emoji", "emoji": "🎮"},
                 "initial_data_source": {
-                    "properties": {
-                        "游戏名称": {"title": {}},
-                        "Steam AppID": {"number": {"format": "number"}},
-                        "游戏平台": {
-                            "select": {"options": [{"name": "Steam", "color": "blue"}]}
-                        },
-                        "游戏时长(h)": {"number": {"format": "number"}},
-                        "最近游玩": {"date": {}},
-                        "Steam 链接": {"url": {}},
-                        "封面": {"files": {}},
-                        "首次同步": {"date": {}},
-                        "游戏标签": {"multi_select": {"options": []}},
-                        "游玩状态": {
-                            "select": {
-                                "options": [
-                                    {"name": "未开始", "color": "gray"},
-                                    {"name": "游玩中", "color": "blue"},
-                                    {"name": "已通关", "color": "green"},
-                                    {"name": "搁置", "color": "yellow"},
-                                    {"name": "弃坑", "color": "red"},
-                                ]
-                            }
-                        },
-                        "评分": {"number": {"format": "number"}},
-                        "简评": {"rich_text": {}},
-                        "购买价格": {"number": {"format": "yuan"}},
-                    }
+                    "properties": GAME_DATABASE_PROPERTIES
                 },
             },
         )

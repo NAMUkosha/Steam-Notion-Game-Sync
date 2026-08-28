@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="session-token" content="{{ session_token }}">
+  <title>Steam → Notion</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <main>
+    <header><span class="eyebrow">LOCAL · PRIVATE · OPEN SOURCE</span><h1>把 Steam 游戏库带进 Notion</h1><p>连接、预览，然后安全同步。密钥只存在于本次运行的内存中。</p></header>
+    <section class="step" id="steam-step"><div class="number">1</div><div class="content"><h2>连接 Steam</h2><label>Steam Web API Key<input id="steam-key" type="password" autocomplete="off" placeholder="输入 API Key"></label><label>Steam 个人主页链接<input id="steam-url" type="url" placeholder="https://steamcommunity.com/profiles/... 或 /id/..."></label><button id="steam-button">验证 Steam</button><div class="result" id="steam-result"></div></div></section>
+    <section class="step locked" id="notion-step"><div class="number">2</div><div class="content"><h2>连接 Notion</h2><label>Notion Integration Token<input id="notion-token" type="password" autocomplete="off" placeholder="ntn_..."></label><div class="choice"><label><input type="radio" name="mode" value="connect" checked>连接已有数据库</label><label><input type="radio" name="mode" value="create">在页面下创建标准数据库</label></div><label>Notion 链接<input id="notion-url" type="url" placeholder="粘贴页面或数据库链接"></label><button id="notion-button">验证 Notion</button><div class="result" id="notion-result"></div></div></section>
+    <section class="step locked" id="preview-step"><div class="number">3</div><div class="content"><h2>预览同步</h2><p>预览为只读操作，不会更改 Notion。</p><button id="preview-button">生成预览</button><div class="summary" id="preview-result"></div><button id="sync-button" class="primary hidden">确认并同步</button><div id="progress" class="hidden"><div class="bar"><span></span></div><p></p></div></div></section>
+    <footer>仅监听 127.0.0.1 · 不保存凭据 · 不覆盖个人评分与简评</footer>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
