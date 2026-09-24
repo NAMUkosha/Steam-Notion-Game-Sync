@@ -33,6 +33,9 @@ class WebAPITests(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Steam → Notion", response.text)
+        self.assertIn("获取 Steam API Key", response.text)
+        self.assertIn("创建 Notion Integration", response.text)
+        self.assertIn("应该复制哪个链接？", response.text)
 
     @patch("steam_notion_sync.web.preview_sync")
     @patch("steam_notion_sync.web.prepare_notion_target")

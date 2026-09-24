@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .manual import preview_manual, execute_manual
 import secrets
 import threading
 from dataclasses import asdict, dataclass, field
@@ -41,12 +42,18 @@ class JobState:
 @dataclass
 class AppState:
     session_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    manual_preview: list | None = None
+    manual_busy: bool = False
     library: SteamLibrary | None = None
     notion_token: str = ""
     target: NotionTarget | None = None
     preview: SyncPreview | None = None
     job: JobState | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class ManualRequest(BaseModel):
+    app_ids: str
 
 
 class SteamRequest(BaseModel):
@@ -93,7 +100,6 @@ def create_app(state: AppState | None = None):
         except Exception as error:
             raise HTTPException(status_code=400, detail=_safe_error(error)) from None
         runtime.library = library
-        runtime.target = None
         runtime.preview = None
         return {
             "steam_id": library.steam_id,
@@ -104,8 +110,8 @@ def create_app(state: AppState | None = None):
     @app.post("/api/notion/prepare")
     def prepare_notion(body: NotionRequest, x_session_token: str = Header(default="")):
         authorize(x_session_token)
-        if runtime.library is None:
-            raise HTTPException(status_code=409, detail="请先验证 Steam。")
+        if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
+            raise HTTPException(status_code=409, detail="请等待当前操作完成。")
         if body.target_mode not in ("create", "connect"):
             raise HTTPException(status_code=400, detail="Notion 目标模式无效。")
         try:
@@ -114,6 +120,7 @@ def create_app(state: AppState | None = None):
             )
         except Exception as error:
             raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        runtime.manual_preview = None
         runtime.notion_token = body.token
         runtime.target = target
         runtime.preview = None
@@ -160,7 +167,7 @@ def create_app(state: AppState | None = None):
         if runtime.preview is None or runtime.target is None or not runtime.notion_token:
             raise HTTPException(status_code=409, detail="请先生成同步预览。")
         with runtime.lock:
-            if runtime.job and runtime.job.status == "running":
+            if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
                 raise HTTPException(status_code=409, detail="已有同步任务正在运行。")
             job = JobState(id=secrets.token_urlsafe(12))
             job.total = runtime.preview.count("create") + runtime.preview.count("update")
@@ -180,6 +187,43 @@ def create_app(state: AppState | None = None):
             if runtime.job is None or runtime.job.id != job_id:
                 raise HTTPException(status_code=404, detail="找不到该同步任务。")
             return asdict(runtime.job)
+
+    @app.post("/api/manual/preview")
+    def manual_preview(body: ManualRequest, x_session_token: str = Header(default="")):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
+                raise HTTPException(status_code=409, detail="请等待当前操作完成。")
+            if runtime.target is None or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail="请先连接 Notion。")
+            runtime.manual_busy = True
+            runtime.manual_preview = None
+        try:
+            rows = preview_manual(body.app_ids, runtime.notion_token, runtime.target)
+            runtime.manual_preview = rows
+            return {"rows": rows}
+        except Exception as error:
+            raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        finally:
+            runtime.manual_busy = False
+
+    @app.post("/api/manual/apply")
+    def manual_apply(x_session_token: str = Header(default="")):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
+                raise HTTPException(status_code=409, detail="请等待当前操作完成。")
+            if runtime.manual_preview is None or runtime.target is None:
+                raise HTTPException(status_code=409, detail="请先生成手动添加预览。")
+            runtime.manual_busy = True
+            rows = runtime.manual_preview
+            runtime.manual_preview = None
+        try:
+            return {"rows": execute_manual(rows, runtime.notion_token, runtime.target)}
+        except Exception as error:
+            raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        finally:
+            runtime.manual_busy = False
 
     return app
 

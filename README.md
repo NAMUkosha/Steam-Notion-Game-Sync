@@ -274,3 +274,15 @@ Read [SECURITY.md](SECURITY.md) for reporting and credential-response guidance.
 ## License
 
 Released under the [MIT License](LICENSE).
+
+## Manual AppID additions
+
+Use the “通过 AppID 添加游戏” tab to connect Notion without a Steam API key.
+Enter up to 50 AppIDs separated by whitespace, commas, or newlines. Preview
+first, then confirm. New games receive store metadata; existing rows only
+receive missing cover images, page covers/icons, store links, and tags. Store
+header images serve as fallback page icons. Existing content, personal fields,
+playtime, and last-played dates are preserved. Store metadata can be unavailable
+for removed or region-restricted games; unavailable tags do not block creation.
+Re-preview to retry failed items or fill metadata that becomes available later.
+Before writing, the app checks the database again to avoid duplicates.
