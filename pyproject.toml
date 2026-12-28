@@ -35,4 +35,4 @@ steam-notion-sync = "steam_notion_sync.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-steam_notion_sync = ["web_assets/templates/*.html", "web_assets/static/*"]
+steam_notion_sync = ["web_assets/templates/*.html", "web_assets/static/*", "web_assets/static/brands/*"]

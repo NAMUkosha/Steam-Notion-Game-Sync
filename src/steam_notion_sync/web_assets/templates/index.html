@@ -3,45 +3,60 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="session-token" content="{{ session_token }}">
-  <title>Steam → Notion</title>
-  <link rel="stylesheet" href="/static/app.css?v=11">
+  <title>Syncade — Steam to Notion</title>
+  <link rel="stylesheet" href="/static/app.css?v=16">
 </head>
 <body>
+<header class="site-header"><div class="topbar"><div class="brand-group"><a class="brand" href="/">Syncade</a><nav class="brand-links" aria-label="Connected services and source code"><span class="tooltip-anchor"><a id="steam-profile-link" class="brand-link" href="https://steamcommunity.com/my/" target="_blank" rel="noopener noreferrer" aria-label="Open your Steam profile" aria-describedby="tooltip-steam"><img src="/static/brands/steam.svg" width="24" height="24" alt="Steam"></a><span class="tooltip" role="tooltip" id="tooltip-steam">View your Steam profile</span></span><span class="tooltip-anchor"><a id="notion-destination-link" class="brand-link" href="https://www.notion.so/" target="_blank" rel="noopener noreferrer" aria-label="Open Notion" aria-describedby="tooltip-notion"><img src="/static/brands/notion.svg" width="24" height="24" alt="Notion"></a><span class="tooltip" role="tooltip" id="tooltip-notion">Open Notion</span></span><span class="tooltip-anchor"><a class="brand-link" href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync" target="_blank" rel="noopener noreferrer" aria-label="Open Syncade on GitHub" aria-describedby="tooltip-github"><img src="/static/brands/github.svg" width="24" height="24" alt="GitHub"></a><span class="tooltip tooltip-end" role="tooltip" id="tooltip-github">View the source repository</span></span></nav></div><button id="open-setup" class="setup-button"><span class="status-slot"><svg id="setup-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span><span>Setup</span></button></div></header>
 <main>
-  <header class="topbar"><a class="brand" href="/">Steam <span aria-hidden="true">→</span> Notion</a><button id="open-setup">Setup</button></header>
   <div class="page-heading"><h1>Sync your library</h1></div>
   <p id="app-message" class="message" role="status"></p>
   <div class="workspace">
     <section class="panel sync-panel" aria-label="Sync tools">
-      <nav class="tabs" aria-label="Sync mode"><button id="tab-library" aria-pressed="true">Steam library</button><button id="tab-manual" aria-pressed="false">Add by AppID</button></nav>
+      <nav class="tabs" aria-label="Sync mode"><button id="tab-library" aria-pressed="true">Steam library</button><button id="tab-manual" aria-pressed="false">Add by AppID</button><button id="tab-family" aria-pressed="false">Family library</button></nav>
       <div id="library-view">
-        <h2>Library sync</h2><p class="muted">Preview changes before updating your database.</p>
-        <div id="preview-result" class="summary" aria-live="polite"><div class="metric"><strong>—</strong><span>New games</span></div><div class="metric"><strong>—</strong><span>Updates</span></div><div class="metric"><strong>—</strong><span>Unchanged</span></div></div>
-        <div id="change-list" aria-label="Planned changes"></div>
-        <div class="actions"><button id="preview-button">Preview changes</button><button id="artwork-check">Check artwork</button><button id="tags-check">Check tags</button><button id="sync-button" class="primary hidden">Confirm sync</button></div>
-        <section id="tags-panel" class="hidden" aria-label="Missing tags"><p id="tags-message" class="message" role="status"></p><div id="tags-rows"></div><button id="tags-apply" class="hidden">Confirm missing tags</button></section>
-        <section id="artwork-panel" class="hidden" aria-label="Artwork repairs"><p id="artwork-message" class="message" role="status"></p><div id="artwork-rows"></div><button id="artwork-apply" class="hidden">Confirm artwork repairs</button></section>
-        <p id="library-message" class="message" role="status"></p>
-        <div id="progress" class="hidden"><progress id="sync-progress" max="100" value="0" aria-label="Sync progress"></progress><p id="progress-text" role="status"></p><ul id="failure-list"></ul></div>
+        <h2>Library updates</h2>
+        <fieldset class="check-options"><legend>Check for</legend>
+          <label><input type="checkbox" name="update-category" id="check-games" value="games" checked> Games &amp; details</label>
+          <label><input type="checkbox" name="update-category" id="check-activity" value="activity" checked> Playtime &amp; last played</label>
+          <label><input type="checkbox" name="update-category" id="check-artwork" value="artwork" checked> Artwork &amp; icons</label>
+          <label><input type="checkbox" name="update-category" id="check-tags" value="tags" checked> Missing tags</label>
+        </fieldset>
+        <p class="hint">Only selected types will be updated. Artwork and tag checks may take a few minutes.</p>
+        <div class="actions"><button id="check-updates">Check updates</button><button id="apply-updates" class="primary hidden">Confirm updates</button></div>
+        <p id="updates-message" class="message" role="status"></p>
+        <div class="table-wrap"><table class="overview-table"><caption>Latest check</caption><thead><tr><th scope="col">New games</th><th scope="col">Games to update</th><th scope="col">No planned changes</th></tr></thead><tbody><tr><td id="count-create">—</td><td id="count-update">—</td><td id="count-unchanged">—</td></tr></tbody></table></div>
+        <div id="update-groups" aria-label="Updates by type"></div>
       </div>
       <div id="manual-view" class="hidden"><h2>Add games by AppID</h2><p class="muted">Add games or fill missing artwork, links and tags. Playtime stays unchanged.</p><label for="manual-ids">Steam AppIDs</label><textarea id="manual-ids" rows="4" placeholder="570, 730, 1245620" aria-describedby="manual-limit"></textarea><p class="hint" id="manual-limit">Up to 50 IDs, separated by commas, spaces or new lines.</p><div class="actions"><button id="manual-preview">Preview games</button><button id="manual-apply" class="hidden">Confirm changes</button></div><p id="manual-message" class="message" role="status"></p><div id="manual-rows"></div></div>
+      <div id="family-view" class="hidden">
+        <h2>Import family games</h2>
+        <ol class="guide family-guide"><li>Show your browser's bookmarks or favorites bar. Drag <a id="family-export-helper" href="{{ family_export_bookmarklet }}" draggable="true">Export Steam family</a> onto that bar. This is a one-time step.</li><li><a href="https://store.steampowered.com/account/familymanagement" target="_blank" rel="noopener noreferrer">Open Steam Families</a> and sign in with the account saved in Setup.</li><li>While on that Steam Store page, click your new <b>Export Steam family</b> bookmark. Wait for its result panel, then click <b>Save family-library.json</b>.</li><li>Return here, choose the saved file and preview your import.</li></ol>
+        <label for="family-file">Steam family export</label><input type="file" id="family-file" aria-describedby="family-file-help">
+        <p class="hint" id="family-file-help">Original Steam download or family-library JSON, up to 10 MB. Read locally; the file is not saved by this tool.</p>
+        <p class="hint">Only games you have played or already added to Notion are included. Missing or older time data will not overwrite existing values. This unofficial Steam download may not include all playtime data.</p>
+        <details><summary>How does the export helper work?</summary><p>The helper runs only on store.steampowered.com. It reads the library in your existing signed-in session and tries the personal playtime summary. It saves only game details and your own time data, not login credentials or other members' ownership information. Nothing is sent to this local tool until you select the saved file.</p><a href="/static/family-export.js" target="_blank" rel="noopener noreferrer">Read the helper source</a></details>
+        <details><summary>No file or no export panel?</summary><p>Use the saved bookmark on an official Steam Store page, not on this local page or a blank API tab. Refresh Steam and sign in again if the panel reports an authorization error. Some browsers may block script bookmarks; browser and real-account compatibility is not guaranteed. If Steam cannot supply a personal summary, library export can still succeed with missing time fields.</p></details>
+        <div class="actions"><button id="family-preview">Preview import</button><button id="family-apply" class="hidden">Confirm family import</button></div>
+        <p id="family-message" class="message" role="status"></p><div id="family-rows"></div>
+      </div>
     </section>
-    <aside class="panel connections"><h2>Connections</h2><dl><div><dt>Steam</dt><dd id="steam-status">Loading…</dd></div><div><dt>Notion</dt><dd id="notion-status">Loading…</dd></div></dl><p class="hint">Your ratings, reviews and progress are preserved.</p></aside>
+    <aside class="panel connections"><h2>Connections</h2><dl><div><dt>Steam<span class="status-slot"><svg id="steam-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></dt><dd id="steam-status">Loading…</dd></div><div><dt>Notion<span class="status-slot"><svg id="notion-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></dt><dd id="notion-status">Loading…</dd></div></dl><p class="hint">Your ratings, reviews and progress are preserved.</p></aside>
   </div>
   <footer>Runs on this computer. Keep the launcher window open while syncing.</footer>
 </main>
 <dialog id="setup-dialog" aria-labelledby="setup-title">
   <div class="dialog-top"><h2 id="setup-title">Setup</h2><button id="close-setup" class="icon-button" aria-label="Close setup">×</button></div>
-  <ol class="steps" aria-label="Setup progress"><li data-step="0">API key</li><li data-step="1">Steam profile</li><li data-step="2">Notion</li></ol>
+  <ol class="steps" aria-label="Setup progress"><li data-step="0"><span>API key</span><span class="status-slot"><svg id="step-0-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></li><li data-step="1"><span>Steam profile</span><span class="status-slot"><svg id="step-1-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></li><li data-step="2"><span>Notion</span><span class="status-slot"><svg id="step-2-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></li></ol>
   <progress id="setup-progress" max="3" value="1" aria-label="Setup progress"></progress>
   <form id="setup-form" novalidate>
     <section class="setup-step" id="setup-key" aria-labelledby="key-heading"><p class="step-label">Step 1 of 3</p><h3 id="key-heading">Steam API key</h3>
       <label for="steam-key">API key</label><input id="steam-key" type="password" autocomplete="off" placeholder="Enter your Steam Web API key" aria-describedby="key-memory">
-      <p id="key-memory" class="hint"></p>
+      <p id="key-memory" class="hint" role="status"></p>
       <details open><summary>Where do I find my API key?</summary><ol class="guide"><li>Open the <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer">Steam Web API key page</a> and sign in to the Steam account you want to sync.</li><li>If a key is already shown, copy it. Otherwise, enter <code>localhost</code> in Domain Name, accept the terms and choose Register. Complete any Steam confirmation requested.</li><li>Paste the key into the field above. This is not your Steam password or Steam Guard code.</li></ol><p>If Steam does not let you register a key, check the account requirements shown on that page. If a key is already saved here, leave the field blank.</p></details>
     </section>
-    <section class="setup-step hidden" id="setup-profile" aria-labelledby="profile-heading"><p class="step-label">Step 2 of 3</p><h3 id="profile-heading">Steam profile</h3><label for="steam-url">Profile URL</label><input id="steam-url" type="url" placeholder="https://steamcommunity.com/id/your-name"><details><summary>Which link should I use?</summary><ol class="guide"><li>In Steam Community, open your own profile and copy its page URL. Use <code>https://steamcommunity.com/id/your-name</code> or <code>https://steamcommunity.com/profiles/your-17-digit-ID</code>.</li><li>Open Edit Profile → Privacy Settings. Set My profile and Game details to Public.</li><li>To import playtime, also turn off the option that keeps total playtime private.</li></ol></details></section>
-    <section class="setup-step hidden" id="setup-notion" aria-labelledby="notion-heading"><p class="step-label">Step 3 of 3</p><h3 id="notion-heading">Notion connection</h3><label for="notion-token">Integration token</label><input id="notion-token" type="password" autocomplete="off" placeholder="ntn_…"><p id="token-memory" class="hint"></p>
+    <section class="setup-step hidden" id="setup-profile" aria-labelledby="profile-heading"><p class="step-label">Step 2 of 3</p><h3 id="profile-heading">Steam profile</h3><label for="steam-url">Profile URL</label><input id="steam-url" type="url" placeholder="https://steamcommunity.com/id/your-name"><p id="profile-memory" class="hint" role="status"></p><details><summary>Which link should I use?</summary><ol class="guide"><li>In Steam Community, open your own profile and copy its page URL. Use <code>https://steamcommunity.com/id/your-name</code> or <code>https://steamcommunity.com/profiles/your-17-digit-ID</code>.</li><li>Open Edit Profile → Privacy Settings. Set My profile and Game details to Public.</li><li>To import playtime, also turn off the option that keeps total playtime private.</li></ol></details></section>
+    <section class="setup-step hidden" id="setup-notion" aria-labelledby="notion-heading"><p class="step-label">Step 3 of 3</p><h3 id="notion-heading">Notion connection</h3><label for="notion-token">Integration token</label><input id="notion-token" type="password" autocomplete="off" placeholder="ntn_…"><p id="token-memory" class="hint" role="status"></p>
       <details open><summary>Where do I find my Notion token?</summary><ol class="guide"><li>Open <a href="https://www.notion.so/my-integrations" target="_blank" rel="noopener noreferrer">Notion integrations</a> in your browser. Sign in with the same account and workspace you use for your game library.</li><li>Select your existing internal integration. Open Configuration and copy the API token, also called Internal Integration Secret. In some versions, you can copy it from Settings → Connections → the integration's ••• menu.</li><li>If you do not have one, create a new internal integration, name it Steam Sync and choose your workspace. Enable Read content, Insert content and Update content.</li><li>Paste the token above. It is not an OAuth client secret. If this tool already has a saved token, leave the field blank.</li></ol><p>If you cannot create an integration, ask your workspace owner. <a href="https://www.notion.com/help/create-integrations-with-the-notion-api" target="_blank" rel="noopener noreferrer">Notion's connection guide</a></p></details>
       <fieldset><legend>Destination</legend><label class="radio-label"><input type="radio" name="mode" value="connect" checked> Use an existing database</label><label class="radio-label"><input type="radio" name="mode" value="create"> Create a database under a page</label></fieldset>
       <label for="notion-url" id="notion-url-label">Database URL</label><input id="notion-url" type="url" placeholder="https://www.notion.so/…"><p id="source-memory" class="hint"></p>
@@ -52,5 +67,5 @@
     <div class="dialog-actions"><button id="skip-setup" type="button" class="text-button">Skip for now</button><div class="actions"><button id="setup-back" type="button">Back</button><button id="setup-next" type="submit">Continue</button></div></div>
   </form>
 </dialog>
-<script src="/static/app.js?v=12"></script>
+<script src="/static/app.js?v=16"></script>
 </body></html>

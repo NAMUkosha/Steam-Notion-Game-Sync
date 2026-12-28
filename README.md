@@ -1,4 +1,4 @@
-# Steam–Notion Game Data Sync
+# Syncade
 
 Synchronize a public Steam library into a structured Notion game database from
 a private local web app.
@@ -46,14 +46,18 @@ The first launch creates `.venv` and installs dependencies (internet required);
 later launches reuse the environment. A terminal window opens, followed by the
 local setup/sync page at `http://127.0.0.1:8765/`.
 
-Complete the guided setup, preview the changes, then confirm synchronization.
+Complete the guided setup, select the types to check, choose **Check updates**,
+then review and **Confirm updates**. The four types are games and details,
+playtime and last played, artwork and icons, and missing tags. Only selected
+types are checked and written. The overview table counts unique game records;
+each category shows its own count, the first three items, and an expandable list.
 The preview lists new game names and each updated field with its previous and
 next value. Ratings, reviews and other personal fields are preserved.
 Each confirmed preview can run only once. Generate a new preview before retrying
 a finished or failed sync so completed additions are not submitted again.
 
-For missing or broken images, choose **Check artwork**, review the proposed
-repairs, then choose **Confirm artwork repairs**. This writes only the affected
+For missing or broken images, select **Artwork & icons** and choose **Check updates**,
+review the proposed repairs, then choose **Confirm updates**. This writes only the affected
 page covers, Files properties or square page icons. Real Steam icons are used
 when available; healthy custom icons and emoji are preserved. Timeouts are reported as unverified, not treated
 as broken images. Verified Steam store artwork URLs are cached locally so normal
@@ -62,12 +66,56 @@ without an AppID can have its artwork repaired only when its name matches exactl
 one game in the Steam library. Records are never merged or assigned IDs by this
 operation; regular playtime/last-played sync still requires the correct AppID.
 
-Choose **Check tags** to preview tags for games whose `游戏标签` property is empty,
-then **Confirm missing tags** to fill them. Existing tags are never replaced;
+Select **Missing tags** and choose **Check updates** to preview tags for games
+whose `游戏标签` property is empty, then **Confirm updates** to fill them. Existing tags are never replaced;
 the app rechecks them just before writing. Empty cached tag results are retried.
 Steam may not return tags for every game, so unavailable items remain unchanged.
 Extra columns, including the user-owned `简评预览` formula, are preserved. The tool
 does not delete database properties or write to the formula definition/results.
+
+### Steam Family library import (experimental)
+
+Open **Family library** in the local web app. Drag **Export Steam family** onto
+your browser's bookmarks/favorites bar (once). Sign in on the official Steam
+Store page, then click that saved bookmark while you are on Steam. The helper
+shows a result panel with **Save family-library.json**. Save it, return to the
+local app, select the file, then choose **Preview import**.
+**Confirm family import** is a separate step
+that writes the reviewed changes. The app does not collect Steam passwords,
+cookies or access tokens, and does not save the uploaded file.
+
+The helper makes read-only requests from the signed-in Steam Store origin.
+Opening the raw API URL in a new tab is not a reliable download flow: Steam can
+return HTTP 200 with an empty body/authentication error and no download header.
+The helper checks these responses and displays an error. It also tries the
+personal playtime summary, retaining only the requesting account's entries and
+converting seconds to minutes. Other members' IDs and times are excluded from
+the saved JSON. It does not read cookies, login tokens or browser storage, and
+does not send data to third-party or localhost endpoints. The source is linked
+in the UI for review. Browser policy/CSP can block script bookmarks; compatibility
+still requires real-browser verification.
+
+Supported inputs are Steam's binary `GetSharedLibraryApps` download and JSON
+with the response's `owner_steamid`/`apps`, or a normalized `steamid`/`games`
+export. The file's account must match the connected Steam account. This is an
+account-field check, not a guarantee of the file's authenticity. Other family
+members' ownership metadata is discarded. Files are limited to 10 MB.
+
+Import defaults to games with personal time data or an existing Notion AppID.
+Games never played and not already in Notion are excluded. Existing names,
+reviews, ratings, formulas and artwork are kept. Only positive playtime and
+newer last-played dates are applied to existing rows. Missing/zero fields and
+older snapshots do not clear or reduce history. Duplicate Notion AppIDs are
+reported and skipped. No automatic record merges are performed.
+
+This is a **snapshot import**, not automatic Family API access: download and
+import again to refresh family data. Steam's browser download is undocumented
+and may change or omit personal time fields. The export helper can optionally
+merge the personal Family playtime summary; importing a raw summary file or
+local Steam cache is not supported. If a game's time fields
+are absent, the tool reports that limitation instead of inventing values. Normal
+owned-game sync remains available independently. Parser and write-safety tests
+use synthetic exports; a real logged-in export still needs user verification.
 Keep the terminal open while using the page. To stop the server, press **Ctrl+C**
 in that terminal. Closing the browser tab alone does not stop it. Nothing is
 configured to run at login. Launching the script does not itself synchronize.

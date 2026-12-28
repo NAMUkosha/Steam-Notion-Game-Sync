@@ -33,12 +33,18 @@ class WebAPITests(unittest.TestCase):
     def test_index_renders_local_app(self) -> None:
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Steam → Notion", response.text)
+        self.assertIn("Syncade", response.text)
         self.assertIn('lang="en"', response.text)
         self.assertIn("Where do I find my API key?", response.text)
         self.assertIn("Where do I find my Notion token?", response.text)
         self.assertIn("Choose a page and grant access", response.text)
         self.assertIn('<dialog id="setup-dialog"', response.text)
+        self.assertIn('https://github.com/NAMUkosha/Steam-Notion-Game-Sync', response.text)
+        self.assertIn('id="steam-profile-link"', response.text)
+        for name in ('steam', 'notion', 'github'):
+            asset = self.client.get(f'/static/brands/{name}.svg')
+            self.assertEqual(asset.status_code, 200)
+            self.assertIn('<svg', asset.text)
 
     @patch("steam_notion_sync.web.preview_sync")
     @patch("steam_notion_sync.web.prepare_notion_target")

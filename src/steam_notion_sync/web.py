@@ -12,9 +12,12 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from .settings import DEFAULT_PATH, load_settings, save_settings
 from .artwork import preview_artwork, apply_artwork
 from .tags import preview_tags, apply_tags
+from .family import MAX_BYTES, export_bookmarklet, parse_export, build_family_preview, public_preview, apply_family
+from .updates import CATEGORIES, prepare_updates, public_updates, apply_updates
 from .notion import NotionClient, plain_text
 
 from .service import (
@@ -49,6 +52,8 @@ class AppState:
     manual_preview: list | None = None
     artwork_preview: list | None = None
     tags_preview: list | None = None
+    family_preview: dict | None = None
+    updates_preview: dict | None = None
     manual_busy: bool = False
     library: SteamLibrary | None = None
     notion_token: str = ""
@@ -61,6 +66,10 @@ class AppState:
 
 class ManualRequest(BaseModel):
     app_ids: str
+
+
+class UpdateCheckRequest(BaseModel):
+    categories: list[str]
 
 
 class SteamRequest(BaseModel):
@@ -83,7 +92,7 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
     runtime = state or AppState()
     assets = Path(__file__).with_name("web_assets")
     templates = Jinja2Templates(directory=str(assets / "templates"))
-    app = FastAPI(title="Steam–Notion Game Sync", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Syncade", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=str(assets / "static")), name="static")
     app.state.runtime = runtime
 
@@ -153,6 +162,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.preview = None
         runtime.artwork_preview = None
         runtime.tags_preview = None
+        runtime.family_preview = None
+        runtime.updates_preview = None
         return {"title": target.title, "game_count": len(library.games) if library else 0}
 
     def saved_target(data):
@@ -167,7 +178,7 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         return templates.TemplateResponse(
             request=request,
             name="index.html",
-            context={"session_token": runtime.session_token},
+            context={"session_token": runtime.session_token, "family_export_bookmarklet": export_bookmarklet()},
         )
 
     @app.post("/api/steam/validate")
@@ -182,6 +193,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.library = library
         runtime.steam_credentials = credentials
         runtime.preview = None
+        runtime.family_preview = None
+        runtime.updates_preview = None
         return {
             "steam_id": library.steam_id,
             "game_count": len(library.games),
@@ -209,10 +222,56 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.manual_preview = None
         runtime.artwork_preview = None
         runtime.tags_preview = None
+        runtime.family_preview = None
+        runtime.updates_preview = None
         runtime.notion_token = notion_token
         runtime.target = target
         runtime.preview = None
         return asdict(target)
+
+    @app.post('/api/updates/check')
+    def check_updates(body: UpdateCheckRequest, x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        if not body.categories or set(body.categories)-CATEGORIES.keys():
+            raise HTTPException(status_code=400, detail='Select at least one supported update type.')
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status=='running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if not runtime.target or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail='Connect Notion in Setup first.')
+            if set(body.categories)&{'games','activity'} and runtime.library is None:
+                raise HTTPException(status_code=409, detail='Connect Steam in Setup to check games and playtime.')
+            runtime.manual_busy=True
+            runtime.updates_preview=None
+            token,target=runtime.notion_token,runtime.target
+            games=runtime.library.games if runtime.library else []
+        try:
+            pages=NotionClient(token).query_pages(target.data_source_id)
+            runtime.updates_preview=prepare_updates(games,pages,body.categories)
+            return public_updates(runtime.updates_preview)
+        except Exception:
+            raise HTTPException(status_code=400, detail='Could not finish checking updates. Check your connection and try again.') from None
+        finally:
+            runtime.manual_busy=False
+
+    @app.post('/api/updates/apply')
+    def confirm_updates(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status=='running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if runtime.updates_preview is None or not runtime.target or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail='Run Check updates before confirming changes.')
+            plan=runtime.updates_preview
+            runtime.updates_preview=None
+            runtime.manual_busy=True
+            token,target=runtime.notion_token,runtime.target
+        try:
+            return {'rows':apply_updates(plan,NotionClient(token),target)}
+        except Exception:
+            raise HTTPException(status_code=400, detail='Could not apply updates. Check again before retrying.') from None
+        finally:
+            runtime.manual_busy=False
 
     @app.post("/api/preview")
     def preview(x_session_token: str = Header(default="")):
@@ -309,6 +368,59 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
             return {"rows": rows}
         except Exception as error:
             raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        finally:
+            runtime.manual_busy = False
+
+    @app.post('/api/family/preview')
+    async def import_family(request: Request, x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == 'running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if not runtime.library or not runtime.target or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail='Connect your saved Steam and Notion accounts first.')
+            runtime.manual_busy = True
+            runtime.family_preview = None
+            steam_id = runtime.library.steam_id
+            token, target = runtime.notion_token, runtime.target
+        try:
+            content = bytearray()
+            async for chunk in request.stream():
+                content.extend(chunk)
+                if len(content) > MAX_BYTES:
+                    raise HTTPException(status_code=413, detail='Choose a Steam family export smaller than 10 MB.')
+            games = await run_in_threadpool(parse_export, bytes(content), steam_id)
+            def prepare():
+                pages = NotionClient(token).query_pages(target.data_source_id)
+                return build_family_preview(games, pages)
+            result = await run_in_threadpool(prepare)
+            runtime.family_preview = result
+            return public_preview(result)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail='Could not compare the export with Notion. Check your connection and preview again.') from None
+        finally:
+            runtime.manual_busy = False
+
+    @app.post('/api/family/apply')
+    def confirm_family(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == 'running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if runtime.family_preview is None or runtime.target is None or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail='Import and preview a family file before confirming.')
+            preview = runtime.family_preview
+            runtime.family_preview = None
+            runtime.manual_busy = True
+            token, target = runtime.notion_token, runtime.target
+        try:
+            return {'rows': apply_family(preview, NotionClient(token), target)}
+        except Exception:
+            raise HTTPException(status_code=400, detail='Could not apply this import. Preview the file again before retrying.') from None
         finally:
             runtime.manual_busy = False
 

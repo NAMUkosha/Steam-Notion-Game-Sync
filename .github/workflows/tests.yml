@@ -8,6 +8,16 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --check src/steam_notion_sync/web_assets/static/app.js
+      - run: node --check src/steam_notion_sync/web_assets/static/family-export.js
+      - run: node --test tests/test_family_export.js tests/test_ui_state.js
   test:
     runs-on: ubuntu-latest
     strategy:

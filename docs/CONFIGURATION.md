@@ -23,7 +23,14 @@ below. Existing environment variables take precedence for those scripts.
 The normal sync imports games returned by Steam's owned-games API. Family-shared
 games may not appear in that response, even when you have played them. Adding a
 game by AppID can fill metadata but does not retrieve its playtime or last-played
-date. Local Steam cache import is not implemented. Keep unavailable time data
+date. Use the experimental **Family library** tab to import a fresh Steam family
+export and review any personal time fields present in it. Use the export-helper
+bookmark on the signed-in official Steam Store, then save the JSON it offers.
+Opening the raw API URL in a new tab can return an empty response. Re-export and
+import when you want to refresh this snapshot. The file's account ID must match
+the connected account; raw files and other members' ownership data are not saved.
+The helper also attempts to merge your personal playtime summary. Direct import
+of a raw summary response and local Steam cache import are not implemented. Keep unavailable time data
 unchanged rather than assuming zero. Records are matched by AppID, not their
 English or localized names; duplicate records are not automatically merged.
 

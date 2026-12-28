@@ -8,6 +8,11 @@ __pycache__/
 .coverage
 .tag-cache.json
 .artwork-cache.json
+family-library*
+steam-family-export*
+GetSharedLibraryApps*
+library.json
+library.csv
 dist/
 build/
 *.egg-info/
