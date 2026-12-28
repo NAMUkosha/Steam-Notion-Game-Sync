@@ -38,6 +38,52 @@ Popular store tags are read from public Steam store pages because they are not i
 
 ## Quick start
 
+### Double-click launch after cloning
+
+Install Python 3.11 or newer, then keep the cloned project folder on your computer.
+Double-click **Open Sync.command** on macOS or **Open Sync.bat** on Windows.
+The first launch creates `.venv` and installs dependencies (internet required);
+later launches reuse the environment. A terminal window opens, followed by the
+local setup/sync page at `http://127.0.0.1:8765/`.
+
+Complete the guided setup, preview the changes, then confirm synchronization.
+The preview lists new game names and each updated field with its previous and
+next value. Ratings, reviews and other personal fields are preserved.
+Each confirmed preview can run only once. Generate a new preview before retrying
+a finished or failed sync so completed additions are not submitted again.
+
+For missing or broken images, choose **Check artwork**, review the proposed
+repairs, then choose **Confirm artwork repairs**. This writes only the affected
+page covers, Files properties or square page icons. Real Steam icons are used
+when available; healthy custom icons and emoji are preserved. Timeouts are reported as unverified, not treated
+as broken images. Verified Steam store artwork URLs are cached locally so normal
+sync does not revert repairs to guessed legacy image paths. A manually added row
+without an AppID can have its artwork repaired only when its name matches exactly
+one game in the Steam library. Records are never merged or assigned IDs by this
+operation; regular playtime/last-played sync still requires the correct AppID.
+
+Choose **Check tags** to preview tags for games whose `游戏标签` property is empty,
+then **Confirm missing tags** to fill them. Existing tags are never replaced;
+the app rechecks them just before writing. Empty cached tag results are retried.
+Steam may not return tags for every game, so unavailable items remain unchanged.
+Extra columns, including the user-owned `简评预览` formula, are preserved. The tool
+does not delete database properties or write to the formula definition/results.
+Keep the terminal open while using the page. To stop the server, press **Ctrl+C**
+in that terminal. Closing the browser tab alone does not stop it. Nothing is
+configured to run at login. Launching the script does not itself synchronize.
+Without saved connections, launch opens a three-step Setup dialog: API key,
+Steam profile, then Notion. Choose **Skip for now** to view Sync without connecting.
+Choose **Save setup** after verifying your connections; later launches open Sync
+directly. The **Setup** button reopens the dialog at any time.
+
+If macOS blocks the script, review its contents before following your system's
+open/security prompt. If the file lost its executable permission, run
+`chmod +x "Open Sync.command"` once from the project folder.
+If port 8765 is already occupied, stop the previous Sync terminal first, or
+use the manual command below with `--port 8766`.
+
+The manual installation steps below remain available for development.
+
 ### 1. Install
 
 For most users, install directly from GitHub with
@@ -69,9 +115,12 @@ The app opens `http://127.0.0.1:8765/` and guides you through Steam validation,
 Notion setup, a read-only preview, and confirmed synchronization. Use
 `steam-notion-sync web --no-browser` if you do not want it to open a browser.
 
-Credentials are held only in process memory. They are not written to `.env`,
-cookies, browser storage, or application logs, and disappear when the process
-stops.
+Saving Setup writes credentials and connection links to `.sync-settings.json`
+inside the project folder. This file is ignored by Git and is **not encrypted**.
+On macOS/Linux it is created with owner-only permissions. Do not share it or
+upload it with a copy of the folder. Delete it while the app is stopped to clear
+saved connections. Credentials are not stored in browser storage or returned
+by the settings API; a blank key input reuses the saved key.
 
 ### 3. Complete the guided setup
 
@@ -88,7 +137,9 @@ The app will report missing or incorrectly typed properties for existing databas
 ## Legacy scripts and automation
 
 The `.env` workflow remains supported for command-line scripts and GitHub Actions.
-The web app deliberately does not read or overwrite `.env`.
+When `.sync-settings.json` does not exist, the web app reuses the local `.env`
+credentials, Steam ID and Notion data source ID. It does not overwrite `.env`.
+Saving Setup writes `.sync-settings.json`, which then takes precedence.
 
 ### 1. Create the local configuration file
 
@@ -251,8 +302,9 @@ See [Contributing](CONTRIBUTING.md) before submitting a change.
 - `.env` is ignored by Git.
 - `.env.example` contains placeholders only.
 - API keys are read from environment variables and are never intentionally logged.
-- Web credentials exist only in memory for the current process and password
-  inputs are never placed in URLs or browser persistence.
+- Web credentials can be saved locally to the Git-ignored `.sync-settings.json`;
+  it is not encrypted. Password inputs are never placed in URLs or browser
+  persistence. Keep this file private even when sharing the project folder.
 - The web server binds only to `127.0.0.1` and protects API calls with a random
   per-launch session token.
 - Steam profiles and game libraries can reveal personal interests and activity. Do not commit exports, caches, screenshots, or debug logs from a real account.

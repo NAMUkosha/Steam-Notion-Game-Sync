@@ -51,6 +51,7 @@ class SyncAction:
     kind: Literal["create", "update", "unchanged"]
     game: SteamGame
     page_id: str | None = None
+    changes: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -77,12 +78,12 @@ def parse_steam_profile_url(value: str) -> tuple[str, str]:
     if parsed.scheme not in ("http", "https") or parsed.netloc.lower() not in {
         "steamcommunity.com", "www.steamcommunity.com"
     }:
-        raise SyncError("请输入有效的 Steam 社区个人主页链接。")
+        raise SyncError("Enter a valid Steam Community profile URL.")
     parts = [part for part in parsed.path.split("/") if part]
     if len(parts) < 2 or parts[0] not in ("profiles", "id"):
-        raise SyncError("Steam 链接必须是 /profiles/SteamID64 或 /id/自定义名称。")
+        raise SyncError("Use a Steam profile URL with /profiles/SteamID64 or /id/your-name.")
     if parts[0] == "profiles" and (not parts[1].isdigit() or len(parts[1]) != 17):
-        raise SyncError("SteamID64 必须是 17 位数字。")
+        raise SyncError("SteamID64 must contain 17 digits.")
     return parts[0], parts[1]
 
 
@@ -91,11 +92,11 @@ def parse_notion_id(value: str) -> str:
     if parsed.scheme not in ("http", "https") or parsed.netloc.lower() not in {
         "notion.so", "www.notion.so", "app.notion.com"
     }:
-        raise SyncError("请输入有效的 Notion 页面或数据库链接。")
+        raise SyncError("Enter a valid Notion page or database URL.")
     final_segment = parsed.path.rstrip("/").split("/")[-1].replace("-", "")
     match = re.search(r"(?i)([0-9a-f]{32})$", final_segment)
     if not match:
-        raise SyncError("无法从 Notion 链接中识别页面或数据库 ID。")
+        raise SyncError("Could not find a page or database ID in that Notion URL.")
     raw = match.group(1).lower()
     return f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
 
@@ -107,10 +108,10 @@ def validate_schema(details: dict[str, Any]) -> list[str]:
         expected = next(iter(definition))
         prop = actual.get(name)
         if prop is None:
-            problems.append(f"缺少属性：{name}（应为 {expected}）")
+            problems.append(f"Missing property: {name} (expected {expected})")
         elif prop.get("type") != expected:
             problems.append(
-                f"属性类型错误：{name} 是 {prop.get('type', 'unknown')}，应为 {expected}"
+                f"Wrong property type: {name} is {prop.get('type', 'unknown')}; expected {expected}"
             )
     return problems
 
@@ -133,12 +134,12 @@ def prepare_notion_target(credentials: NotionCredentials) -> NotionTarget:
     database = client.retrieve_database(object_id)
     sources = database.get("data_sources", [])
     if not sources:
-        raise SyncError("该 Notion 数据库没有可连接的数据源。")
+        raise SyncError("This Notion database has no available data source.")
     data_source_id = str(sources[0].get("id", ""))
     details = client.retrieve_data_source(data_source_id)
     problems = validate_schema(details)
     if problems:
-        raise SyncError("数据库字段不兼容：\n" + "\n".join(problems))
+        raise SyncError("Incompatible database properties:\n" + "\n".join(problems))
     title = plain_text(database.get("title")) or "Steam 游戏库"
     return NotionTarget(str(database.get("id", object_id)), data_source_id, title)
 
@@ -152,7 +153,7 @@ def _date_value(value: Any) -> datetime | None:
         return None
 
 
-def page_matches_game(page: dict[str, Any], game: SteamGame) -> bool:
+def game_changes(page: dict[str, Any], game: SteamGame) -> list[dict[str, Any]]:
     props = page.get("properties", {})
     title = plain_text(props.get("游戏名称", {}).get("title"))
     app_id = props.get("Steam AppID", {}).get("number")
@@ -165,23 +166,41 @@ def page_matches_game(page: dict[str, Any], game: SteamGame) -> bool:
         cover_url = (files[0].get("external") or files[0].get("file") or {}).get("url", "")
     current_last = (props.get("最近游玩", {}).get("date") or {}).get("start")
     expected_last = game.last_played_at
+    parsed_last = _date_value(current_last)
+    # Notion returns date properties at minute precision.
     dates_match = (
         current_last is None and expected_last is None
     ) or (
         expected_last is not None
-        and _date_value(current_last) == expected_last.astimezone(timezone.utc)
+        and parsed_last is not None
+        and parsed_last.replace(second=0, microsecond=0)
+        == expected_last.astimezone(timezone.utc).replace(second=0, microsecond=0)
     )
-    return all(
-        (
-            title == game.name,
-            app_id == game.app_id,
-            platform == "Steam",
-            hours == game.playtime_hours,
-            store_url == game.store_url,
-            cover_url == game.header_image_url,
-            dates_match,
-        )
-    )
+    values = [
+        ("name", "Game name", title, game.name),
+        ("app_id", "Steam AppID", app_id, game.app_id),
+        ("platform", "Platform", platform, "Steam"),
+        ("playtime", "Playtime", hours, game.playtime_hours),
+        ("store_url", "Store link", store_url, game.store_url),
+        ("artwork", "Artwork property", cover_url, game.header_image_url),
+    ]
+    changes = [{"field": key, "label": label, "before": before, "after": after}
+               for key, label, before, after in values if before != after]
+    if not dates_match:
+        changes.append({"field": "last_played", "label": "Last played", "before": current_last,
+                        "after": expected_last.isoformat() if expected_last else None})
+    # The Files property and the page banner are separate in Notion. A populated
+    # Files property must not hide a missing banner from incremental sync.
+    if not page.get("cover"):
+        changes.append({"field": "cover", "label": "Page cover", "before": None,
+                        "after": game.header_image_url})
+    if not page.get('icon') and game.icon_url:
+        changes.append({'field':'icon', 'label':'Page icon', 'before':None, 'after':game.icon_url})
+    return changes
+
+
+def page_matches_game(page: dict[str, Any], game: SteamGame) -> bool:
+    return not game_changes(page, game)
 
 
 def build_preview(games: list[SteamGame], pages: list[dict[str, Any]]) -> SyncPreview:
@@ -199,7 +218,18 @@ def build_preview(games: list[SteamGame], pages: list[dict[str, Any]]) -> SyncPr
         elif page_matches_game(page, game):
             actions.append(SyncAction("unchanged", game, page.get("id")))
         else:
-            actions.append(SyncAction("update", game, page.get("id")))
+            changes = game_changes(page, game)
+            # The existing update also writes page artwork. Include those side
+            # effects without changing which pages trigger a synchronization.
+            for key, label, expected in (("cover", "Page cover", game.header_image_url),
+                                          ("icon", "Page icon", game.icon_url)):
+                if not expected or any(change["field"] == key for change in changes):
+                    continue
+                asset = page.get(key) or {}
+                before = (asset.get("external") or asset.get("file") or {}).get("url") or asset.get("emoji")
+                if before != expected:
+                    changes.append({"field": key, "label": label, "before": before, "after": expected})
+            actions.append(SyncAction("update", game, page.get("id"), changes))
     return SyncPreview(actions)
 
 
@@ -228,7 +258,7 @@ def execute_sync(
                 result.created += 1
             else:
                 if not action.page_id:
-                    raise SyncError("更新条目缺少 Notion page ID。")
+                    raise SyncError("A Notion page ID is missing for this update.")
                 client.update_game_page(action.page_id, action.game)
                 result.updated += 1
         except Exception as error:  # continue remaining rows; never include credentials

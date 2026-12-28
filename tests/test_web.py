@@ -1,4 +1,5 @@
 import time
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -33,9 +34,11 @@ class WebAPITests(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Steam → Notion", response.text)
-        self.assertIn("获取 Steam API Key", response.text)
-        self.assertIn("创建 Notion Integration", response.text)
-        self.assertIn("应该复制哪个链接？", response.text)
+        self.assertIn('lang="en"', response.text)
+        self.assertIn("Where do I find my API key?", response.text)
+        self.assertIn("Where do I find my Notion token?", response.text)
+        self.assertIn("Choose a page and grant access", response.text)
+        self.assertIn('<dialog id="setup-dialog"', response.text)
 
     @patch("steam_notion_sync.web.preview_sync")
     @patch("steam_notion_sync.web.prepare_notion_target")
@@ -69,11 +72,77 @@ class WebAPITests(unittest.TestCase):
         self.assertEqual(steam.status_code, 200)
         self.assertEqual(notion.status_code, 200)
         self.assertEqual(preview.json()["create"], 1)
+        self.assertEqual(preview.json()["items"][0]["name"], "Example")
+        self.assertEqual(preview.json()["items"][0]["kind"], "create")
+        self.assertNotIn("steam-secret", preview.text)
         make_preview.assert_called_once()
 
     def test_sync_requires_preview(self) -> None:
         response = self.client.post("/api/sync", headers=self.headers)
         self.assertEqual(response.status_code, 409)
+
+    def ready_preview(self):
+        self.state.target = NotionTarget("db", "source", "Test library")
+        self.state.notion_token = "test-notion-token"
+        self.state.library = SteamLibrary("test-id", [self.game])
+        self.state.preview = SyncPreview([SyncAction("create", self.game)])
+
+    def wait_for_job(self):
+        for _ in range(100):
+            if self.state.job.status != "running":
+                return
+            time.sleep(.01)
+        self.fail("Mock job did not finish")
+
+    @patch("steam_notion_sync.web.execute_sync", return_value=SyncResult(created=1))
+    def test_completed_preview_cannot_be_submitted_twice(self, execute):
+        self.ready_preview()
+        first = self.client.post('/api/sync', headers=self.headers)
+        self.assertEqual(first.status_code, 200)
+        self.wait_for_job()
+        self.assertIsNone(self.state.preview)
+        replay = self.client.post('/api/sync', headers=self.headers)
+        self.assertEqual(replay.status_code, 409)
+        execute.assert_called_once()
+
+    @patch("steam_notion_sync.web.execute_sync", side_effect=RuntimeError("Simulated partial failure"))
+    def test_failed_job_also_requires_a_new_preview(self, execute):
+        self.ready_preview()
+        self.client.post('/api/sync', headers=self.headers)
+        self.wait_for_job()
+        self.assertEqual(self.state.job.status, 'failed')
+        self.assertEqual(self.client.post('/api/sync', headers=self.headers).status_code, 409)
+        execute.assert_called_once()
+
+    @patch("steam_notion_sync.web.preview_sync")
+    @patch("steam_notion_sync.web.execute_sync")
+    def test_running_job_blocks_replay_and_preview_rebuild(self, execute, preview):
+        self.ready_preview()
+        started, release = threading.Event(), threading.Event()
+        def run(*args):
+            started.set()
+            if not release.wait(2):
+                raise RuntimeError('Test worker timed out')
+            return SyncResult(created=1)
+        execute.side_effect = run
+        try:
+            self.assertEqual(self.client.post('/api/sync', headers=self.headers).status_code, 200)
+            self.assertTrue(started.wait(1))
+            self.assertIsNone(self.state.preview)
+            self.assertEqual(self.client.post('/api/sync', headers=self.headers).status_code, 409)
+            self.assertEqual(self.client.post('/api/preview', headers=self.headers).status_code, 409)
+            preview.assert_not_called()
+        finally:
+            release.set()
+            self.wait_for_job()
+
+    @patch("steam_notion_sync.web.preview_sync", side_effect=RuntimeError("Simulated connection failure"))
+    def test_failed_preview_discards_older_preview(self, preview):
+        self.ready_preview()
+        response = self.client.post('/api/preview', headers=self.headers)
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(self.state.preview)
+        self.assertEqual(self.client.post('/api/sync', headers=self.headers).status_code, 409)
 
     @patch("steam_notion_sync.web.execute_sync")
     def test_confirmed_sync_runs_background_job(self, execute) -> None:

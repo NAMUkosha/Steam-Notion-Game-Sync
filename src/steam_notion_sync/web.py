@@ -12,6 +12,10 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from .settings import DEFAULT_PATH, load_settings, save_settings
+from .artwork import preview_artwork, apply_artwork
+from .tags import preview_tags, apply_tags
+from .notion import NotionClient, plain_text
 
 from .service import (
     NotionCredentials,
@@ -43,9 +47,12 @@ class JobState:
 class AppState:
     session_token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     manual_preview: list | None = None
+    artwork_preview: list | None = None
+    tags_preview: list | None = None
     manual_busy: bool = False
     library: SteamLibrary | None = None
     notion_token: str = ""
+    steam_credentials: SteamCredentials | None = None
     target: NotionTarget | None = None
     preview: SyncPreview | None = None
     job: JobState | None = None
@@ -69,10 +76,10 @@ class NotionRequest(BaseModel):
 
 def _safe_error(error: Exception) -> str:
     message = str(error).strip()
-    return message if message else "操作失败，请检查输入和网络连接。"
+    return message if message else "Operation failed. Check your inputs and network connection."
 
 
-def create_app(state: AppState | None = None):
+def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_PATH):
     runtime = state or AppState()
     assets = Path(__file__).with_name("web_assets")
     templates = Jinja2Templates(directory=str(assets / "templates"))
@@ -82,7 +89,78 @@ def create_app(state: AppState | None = None):
 
     def authorize(x_session_token: str = Header(default="")) -> None:
         if not secrets.compare_digest(x_session_token, runtime.session_token):
-            raise HTTPException(status_code=403, detail="本地会话已失效，请重新启动应用。")
+            raise HTTPException(status_code=403, detail="This local session has expired. Restart the app.")
+
+    def saved():
+        try:
+            return load_settings(settings_path)
+        except RuntimeError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+
+    @app.get("/api/settings")
+    def settings(x_session_token: str = Header(default="")):
+        authorize(x_session_token)
+        data = saved()
+        return {
+            "configured": bool(data.get("steam_key") and data.get("steam_url") and data.get("notion_token") and (data.get("notion_url") or data.get("data_source_id"))),
+            "steam_url": data.get("steam_url", ""),
+            "notion_url": data.get("notion_url", ""),
+            "has_steam_key": bool(data.get("steam_key")),
+            "has_notion_token": bool(data.get("notion_token")),
+            "has_data_source": bool(data.get("data_source_id")),
+            "steam_ready": bool(data.get("steam_key") and data.get("steam_url")),
+            "notion_ready": bool(data.get("notion_token") and (data.get("notion_url") or data.get("data_source_id"))),
+        }
+
+    @app.post("/api/settings/save")
+    def save_connections(x_session_token: str = Header(default="")):
+        authorize(x_session_token)
+        if not runtime.steam_credentials or not runtime.target or not runtime.notion_token:
+            raise HTTPException(status_code=409, detail="Verify Steam and Notion before saving.")
+        data = {
+            "steam_key": runtime.steam_credentials.api_key,
+            "steam_url": runtime.steam_credentials.profile_url,
+            "notion_token": runtime.notion_token,
+            "notion_url": "https://www.notion.so/" + runtime.target.database_id.replace("-", ""),
+            "data_source_id": runtime.target.data_source_id,
+        }
+        if not runtime.target.database_id:
+            data["notion_url"] = ""
+        try:
+            save_settings(settings_path, data)
+        except OSError:
+            raise HTTPException(status_code=500, detail="Could not save settings. Check write permissions for the project folder.") from None
+        return {"saved": True}
+
+    @app.post("/api/settings/connect")
+    def connect_saved(steam: bool = True, x_session_token: str = Header(default="")):
+        authorize(x_session_token)
+        if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
+            raise HTTPException(status_code=409, detail="Wait for the current operation to finish.")
+        data = saved()
+        try:
+            credentials = SteamCredentials(data["steam_key"], data["steam_url"]) if steam else None
+            library = resolve_steam_library(credentials) if credentials else None
+            target = saved_target(data)
+        except KeyError:
+            raise HTTPException(status_code=409, detail="Complete Setup and save your connections first.") from None
+        except Exception as error:
+            raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        runtime.steam_credentials = credentials
+        runtime.library = library
+        runtime.target = target
+        runtime.notion_token = data["notion_token"]
+        runtime.preview = None
+        runtime.artwork_preview = None
+        runtime.tags_preview = None
+        return {"title": target.title, "game_count": len(library.games) if library else 0}
+
+    def saved_target(data):
+        if data.get("notion_url"):
+            return prepare_notion_target(NotionCredentials(data["notion_token"], data["notion_url"], "connect"))
+        source_id = data["data_source_id"]
+        details = NotionClient(data["notion_token"]).retrieve_data_source(source_id)
+        return NotionTarget(details.get("parent", {}).get("database_id", ""), source_id, plain_text(details.get("title")) or "Steam library")
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
@@ -96,10 +174,13 @@ def create_app(state: AppState | None = None):
     def validate_steam(body: SteamRequest, x_session_token: str = Header(default="")):
         authorize(x_session_token)
         try:
-            library = resolve_steam_library(SteamCredentials(body.api_key, body.profile_url))
+            key = body.api_key.strip() or saved().get("steam_key", "")
+            credentials = SteamCredentials(key, body.profile_url)
+            library = resolve_steam_library(credentials)
         except Exception as error:
             raise HTTPException(status_code=400, detail=_safe_error(error)) from None
         runtime.library = library
+        runtime.steam_credentials = credentials
         runtime.preview = None
         return {
             "steam_id": library.steam_id,
@@ -111,17 +192,24 @@ def create_app(state: AppState | None = None):
     def prepare_notion(body: NotionRequest, x_session_token: str = Header(default="")):
         authorize(x_session_token)
         if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
-            raise HTTPException(status_code=409, detail="请等待当前操作完成。")
+            raise HTTPException(status_code=409, detail="Wait for the current operation to finish.")
         if body.target_mode not in ("create", "connect"):
-            raise HTTPException(status_code=400, detail="Notion 目标模式无效。")
+            raise HTTPException(status_code=400, detail="Invalid Notion destination mode.")
         try:
-            target = prepare_notion_target(
-                NotionCredentials(body.token, body.target_url, body.target_mode)  # type: ignore[arg-type]
-            )
+            notion_token = body.token.strip() or saved().get("notion_token", "")
+            if not body.target_url.strip() and body.target_mode == "connect":
+                data = saved() | {"notion_token": notion_token}
+                target = saved_target(data)
+            else:
+                target = prepare_notion_target(
+                    NotionCredentials(notion_token, body.target_url, body.target_mode)  # type: ignore[arg-type]
+                )
         except Exception as error:
             raise HTTPException(status_code=400, detail=_safe_error(error)) from None
         runtime.manual_preview = None
-        runtime.notion_token = body.token
+        runtime.artwork_preview = None
+        runtime.tags_preview = None
+        runtime.notion_token = notion_token
         runtime.target = target
         runtime.preview = None
         return asdict(target)
@@ -129,14 +217,27 @@ def create_app(state: AppState | None = None):
     @app.post("/api/preview")
     def preview(x_session_token: str = Header(default="")):
         authorize(x_session_token)
-        if runtime.library is None or runtime.target is None or not runtime.notion_token:
-            raise HTTPException(status_code=409, detail="请先完成 Steam 和 Notion 设置。")
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
+                raise HTTPException(status_code=409, detail="Wait for the current operation to finish.")
+            if runtime.library is None or runtime.target is None or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail="Connect Steam and Notion first.")
+            runtime.manual_busy = True
+            runtime.preview = None
         try:
+            if runtime.steam_credentials:
+                runtime.library = resolve_steam_library(runtime.steam_credentials)
             result = preview_sync(runtime.library, runtime.notion_token, runtime.target)
+            runtime.preview = result
         except Exception as error:
             raise HTTPException(status_code=400, detail=_safe_error(error)) from None
-        runtime.preview = result
-        return result.as_counts() | {"total": len(result.actions)}
+        finally:
+            runtime.manual_busy = False
+        return result.as_counts() | {"total": len(result.actions), "items": [
+            {"app_id": action.game.app_id, "name": action.game.name,
+             "kind": action.kind, "store_url": action.game.store_url, "changes": action.changes}
+            for action in result.actions if action.kind != "unchanged"
+        ]}
 
     def run_job(job: JobState, preview_data: SyncPreview, token: str, target: NotionTarget) -> None:
         def on_progress(current: int, total: int, result) -> None:
@@ -164,18 +265,22 @@ def create_app(state: AppState | None = None):
     @app.post("/api/sync")
     def start_sync(x_session_token: str = Header(default="")):
         authorize(x_session_token)
-        if runtime.preview is None or runtime.target is None or not runtime.notion_token:
-            raise HTTPException(status_code=409, detail="请先生成同步预览。")
         with runtime.lock:
             if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
-                raise HTTPException(status_code=409, detail="已有同步任务正在运行。")
+                raise HTTPException(status_code=409, detail="A sync is already running.")
+            if runtime.preview is None or runtime.target is None or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail="Preview changes before syncing.")
+            # Consume the preview atomically, and keep this job's inputs independent
+            # of later connection/setup changes. Retries must get a fresh preview.
+            preview_data, token, target = runtime.preview, runtime.notion_token, runtime.target
+            runtime.preview = None
             job = JobState(id=secrets.token_urlsafe(12))
-            job.total = runtime.preview.count("create") + runtime.preview.count("update")
-            job.unchanged = runtime.preview.count("unchanged")
+            job.total = preview_data.count("create") + preview_data.count("update")
+            job.unchanged = preview_data.count("unchanged")
             runtime.job = job
         threading.Thread(
             target=run_job,
-            args=(job, runtime.preview, runtime.notion_token, runtime.target),
+            args=(job, preview_data, token, target),
             daemon=True,
         ).start()
         return {"job_id": job.id}
@@ -185,7 +290,7 @@ def create_app(state: AppState | None = None):
         authorize(x_session_token)
         with runtime.lock:
             if runtime.job is None or runtime.job.id != job_id:
-                raise HTTPException(status_code=404, detail="找不到该同步任务。")
+                raise HTTPException(status_code=404, detail="Sync job not found.")
             return asdict(runtime.job)
 
     @app.post("/api/manual/preview")
@@ -193,9 +298,9 @@ def create_app(state: AppState | None = None):
         authorize(x_session_token)
         with runtime.lock:
             if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
-                raise HTTPException(status_code=409, detail="请等待当前操作完成。")
+                raise HTTPException(status_code=409, detail="Wait for the current operation to finish.")
             if runtime.target is None or not runtime.notion_token:
-                raise HTTPException(status_code=409, detail="请先连接 Notion。")
+                raise HTTPException(status_code=409, detail="Connect Notion first.")
             runtime.manual_busy = True
             runtime.manual_preview = None
         try:
@@ -207,14 +312,84 @@ def create_app(state: AppState | None = None):
         finally:
             runtime.manual_busy = False
 
+    @app.post('/api/tags/preview')
+    def check_tags(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == 'running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if not runtime.target or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail='Connect Notion first.')
+            runtime.manual_busy = True
+            runtime.tags_preview = None
+        try:
+            pages = NotionClient(runtime.notion_token).query_pages(runtime.target.data_source_id)
+            runtime.tags_preview = preview_tags(pages, runtime.library.games if runtime.library else [])
+            return {'rows': runtime.tags_preview}
+        except Exception as error:
+            raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        finally:
+            runtime.manual_busy = False
+
+    @app.post('/api/tags/apply')
+    def fill_tags(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == 'running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if runtime.tags_preview is None:
+                raise HTTPException(status_code=409, detail='Check tags before confirming changes.')
+            runtime.manual_busy = True
+            rows = runtime.tags_preview
+            runtime.tags_preview = None
+        try:
+            return {'rows': apply_tags(rows, NotionClient(runtime.notion_token))}
+        finally:
+            runtime.manual_busy = False
+
+    @app.post('/api/artwork/preview')
+    def check_artwork(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == 'running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if not runtime.target or not runtime.notion_token:
+                raise HTTPException(status_code=409, detail='Connect Notion first.')
+            runtime.manual_busy = True
+            runtime.artwork_preview = None
+        try:
+            pages = NotionClient(runtime.notion_token).query_pages(runtime.target.data_source_id)
+            runtime.artwork_preview = preview_artwork(pages, runtime.library.games if runtime.library else [])
+            return {'rows': runtime.artwork_preview}
+        except Exception as error:
+            raise HTTPException(status_code=400, detail=_safe_error(error)) from None
+        finally:
+            runtime.manual_busy = False
+
+    @app.post('/api/artwork/apply')
+    def repair_artwork(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            if runtime.manual_busy or (runtime.job and runtime.job.status == 'running'):
+                raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
+            if runtime.artwork_preview is None:
+                raise HTTPException(status_code=409, detail='Check artwork before confirming repairs.')
+            runtime.manual_busy = True
+            rows = runtime.artwork_preview
+            runtime.artwork_preview = None
+        try:
+            return {'rows': apply_artwork(rows, NotionClient(runtime.notion_token))}
+        finally:
+            runtime.manual_busy = False
+
     @app.post("/api/manual/apply")
     def manual_apply(x_session_token: str = Header(default="")):
         authorize(x_session_token)
         with runtime.lock:
             if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
-                raise HTTPException(status_code=409, detail="请等待当前操作完成。")
+                raise HTTPException(status_code=409, detail="Wait for the current operation to finish.")
             if runtime.manual_preview is None or runtime.target is None:
-                raise HTTPException(status_code=409, detail="请先生成手动添加预览。")
+                raise HTTPException(status_code=409, detail="Preview the games before applying changes.")
             runtime.manual_busy = True
             rows = runtime.manual_preview
             runtime.manual_preview = None

@@ -1,33 +1,56 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="session-token" content="{{ session_token }}">
   <title>Steam → Notion</title>
-  <link rel="stylesheet" href="/static/app.css?v=5">
+  <link rel="stylesheet" href="/static/app.css?v=11">
 </head>
 <body>
-  <main>
-    <header><span class="eyebrow">LOCAL · PRIVATE · OPEN SOURCE</span><h1>把 Steam 游戏库带进 Notion</h1><p>连接、预览，然后安全同步。密钥只存在于本次运行的内存中。</p></header>
-    <nav class="tabs" aria-label="添加方式"><button id="tab-library" aria-pressed="true">同步 Steam 游戏库</button><button id="tab-manual" aria-pressed="false">通过 AppID 添加游戏</button></nav>
-    <section class="step" id="steam-step"><div class="number">1</div><div class="content"><h2>连接 Steam</h2>
-      <div class="field-heading"><label for="steam-key">Steam Web API Key</label><div class="helper"><button type="button" class="help-button" aria-label="Steam API Key 获取帮助" aria-expanded="false">?</button><aside class="help-popover hidden" role="dialog"><strong>获取 Steam API Key</strong><ol><li>登录 Steam 后打开下方官方页面。</li><li>如果尚未注册，域名可填写 <code>localhost</code>，同意条款并注册。</li><li>复制页面显示的 Key；不要把它发给其他人。</li></ol><a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer">打开 Steam API Key 页面 ↗</a></aside></div></div>
-      <input id="steam-key" type="password" autocomplete="off" placeholder="输入 API Key">
-      <div class="field-heading"><label for="steam-url">Steam 个人主页链接</label><div class="helper"><button type="button" class="help-button" aria-label="Steam 个人主页链接帮助" aria-expanded="false">?</button><aside class="help-popover hidden" role="dialog"><strong>复制个人主页链接</strong><p>在 Steam 社区打开自己的个人资料，复制浏览器地址。以下两种格式都可以：</p><code>steamcommunity.com/profiles/765…</code><code>steamcommunity.com/id/你的名称</code><p>“游戏详情”需要设为公开，程序才能读取游戏库。</p></aside></div></div>
-      <input id="steam-url" type="url" placeholder="https://steamcommunity.com/profiles/... 或 /id/...">
-      <button id="steam-button">验证 Steam</button><div class="result" id="steam-result"></div></div></section>
-    <section class="step" id="notion-step"><div class="number">2</div><div class="content"><h2>连接 Notion</h2>
-      <div class="field-heading"><label for="notion-token">Notion Integration Token</label><div class="helper"><button type="button" class="help-button" aria-label="Notion Token 获取帮助" aria-expanded="false">?</button><aside class="help-popover hidden" role="dialog"><strong>创建 Notion Integration</strong><ol><li>打开 Notion 的集成管理页面，创建一个内部集成。</li><li>授予读取、插入和更新内容的能力。</li><li>复制 Internal Integration Secret，通常以 <code>ntn_</code> 开头。</li><li>回到目标页面或数据库，在“连接”中添加这个集成。</li></ol><a href="https://www.notion.so/my-integrations" target="_blank" rel="noopener noreferrer">打开 Notion 集成页面 ↗</a></aside></div></div>
-      <input id="notion-token" type="password" autocomplete="off" placeholder="ntn_...">
-      <div class="choice"><label><input type="radio" name="mode" value="connect" checked>连接已有数据库</label><label><input type="radio" name="mode" value="create">在页面下创建标准数据库</label></div>
-      <div class="field-heading"><label for="notion-url">Notion 链接</label><div class="helper"><button type="button" class="help-button" aria-label="Notion 链接帮助" aria-expanded="false">?</button><aside class="help-popover hidden" role="dialog"><strong>应该复制哪个链接？</strong><p><b>连接已有数据库：</b>打开游戏数据库本身，选择“复制链接”。不要复制只包含数据库的普通父页面。</p><p><b>创建标准数据库：</b>复制希望存放新数据库的普通页面链接。</p><p>还要在该页面或数据库的“连接”菜单里添加刚创建的 Integration，否则会提示无权访问。</p></aside></div></div>
-      <input id="notion-url" type="url" placeholder="粘贴页面或数据库链接">
-      <button id="notion-button">验证 Notion</button><div class="result" id="notion-result"></div></div></section>
-    <section class="step locked" id="preview-step"><div class="number">3</div><div class="content"><h2>预览同步</h2><p>预览为只读操作，不会更改 Notion。</p><button id="preview-button">生成预览</button><div class="summary" id="preview-result"></div><button id="sync-button" class="primary hidden">确认并同步</button><div id="progress" class="hidden"><div class="bar"><span></span></div><p></p></div></div></section>
-    <section class="step hidden" id="manual-step"><div class="number">2</div><div class="content"><h2>没找到你在玩的游戏？</h2><p>输入 Steam AppID，新增游戏或补全已有记录缺失的封面、图标、链接和标签。无需 Steam API Key。</p><label for="manual-ids">每行一个，或用逗号、空格分隔（最多 50 个）</label><textarea id="manual-ids" rows="5" placeholder="570, 730, 1245620"></textarea><p>保留已有资料与个人字段，不写入游玩时长。图标使用商店封面作为替代图片。</p><button id="manual-preview">检查并预览</button><div id="manual-result" class="result" aria-live="polite"></div><div id="manual-rows"></div><button id="manual-apply" class="primary hidden">确认新增与补全</button></div></section>
-    <footer>仅监听 127.0.0.1 · 不保存凭据 · 保留游戏别名、评分、简评等个人字段</footer>
-  </main>
-  <script src="/static/app.js?v=4"></script>
-</body>
-</html>
+<main>
+  <header class="topbar"><a class="brand" href="/">Steam <span aria-hidden="true">→</span> Notion</a><button id="open-setup">Setup</button></header>
+  <div class="page-heading"><h1>Sync your library</h1></div>
+  <p id="app-message" class="message" role="status"></p>
+  <div class="workspace">
+    <section class="panel sync-panel" aria-label="Sync tools">
+      <nav class="tabs" aria-label="Sync mode"><button id="tab-library" aria-pressed="true">Steam library</button><button id="tab-manual" aria-pressed="false">Add by AppID</button></nav>
+      <div id="library-view">
+        <h2>Library sync</h2><p class="muted">Preview changes before updating your database.</p>
+        <div id="preview-result" class="summary" aria-live="polite"><div class="metric"><strong>—</strong><span>New games</span></div><div class="metric"><strong>—</strong><span>Updates</span></div><div class="metric"><strong>—</strong><span>Unchanged</span></div></div>
+        <div id="change-list" aria-label="Planned changes"></div>
+        <div class="actions"><button id="preview-button">Preview changes</button><button id="artwork-check">Check artwork</button><button id="tags-check">Check tags</button><button id="sync-button" class="primary hidden">Confirm sync</button></div>
+        <section id="tags-panel" class="hidden" aria-label="Missing tags"><p id="tags-message" class="message" role="status"></p><div id="tags-rows"></div><button id="tags-apply" class="hidden">Confirm missing tags</button></section>
+        <section id="artwork-panel" class="hidden" aria-label="Artwork repairs"><p id="artwork-message" class="message" role="status"></p><div id="artwork-rows"></div><button id="artwork-apply" class="hidden">Confirm artwork repairs</button></section>
+        <p id="library-message" class="message" role="status"></p>
+        <div id="progress" class="hidden"><progress id="sync-progress" max="100" value="0" aria-label="Sync progress"></progress><p id="progress-text" role="status"></p><ul id="failure-list"></ul></div>
+      </div>
+      <div id="manual-view" class="hidden"><h2>Add games by AppID</h2><p class="muted">Add games or fill missing artwork, links and tags. Playtime stays unchanged.</p><label for="manual-ids">Steam AppIDs</label><textarea id="manual-ids" rows="4" placeholder="570, 730, 1245620" aria-describedby="manual-limit"></textarea><p class="hint" id="manual-limit">Up to 50 IDs, separated by commas, spaces or new lines.</p><div class="actions"><button id="manual-preview">Preview games</button><button id="manual-apply" class="hidden">Confirm changes</button></div><p id="manual-message" class="message" role="status"></p><div id="manual-rows"></div></div>
+    </section>
+    <aside class="panel connections"><h2>Connections</h2><dl><div><dt>Steam</dt><dd id="steam-status">Loading…</dd></div><div><dt>Notion</dt><dd id="notion-status">Loading…</dd></div></dl><p class="hint">Your ratings, reviews and progress are preserved.</p></aside>
+  </div>
+  <footer>Runs on this computer. Keep the launcher window open while syncing.</footer>
+</main>
+<dialog id="setup-dialog" aria-labelledby="setup-title">
+  <div class="dialog-top"><h2 id="setup-title">Setup</h2><button id="close-setup" class="icon-button" aria-label="Close setup">×</button></div>
+  <ol class="steps" aria-label="Setup progress"><li data-step="0">API key</li><li data-step="1">Steam profile</li><li data-step="2">Notion</li></ol>
+  <progress id="setup-progress" max="3" value="1" aria-label="Setup progress"></progress>
+  <form id="setup-form" novalidate>
+    <section class="setup-step" id="setup-key" aria-labelledby="key-heading"><p class="step-label">Step 1 of 3</p><h3 id="key-heading">Steam API key</h3>
+      <label for="steam-key">API key</label><input id="steam-key" type="password" autocomplete="off" placeholder="Enter your Steam Web API key" aria-describedby="key-memory">
+      <p id="key-memory" class="hint"></p>
+      <details open><summary>Where do I find my API key?</summary><ol class="guide"><li>Open the <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer">Steam Web API key page</a> and sign in to the Steam account you want to sync.</li><li>If a key is already shown, copy it. Otherwise, enter <code>localhost</code> in Domain Name, accept the terms and choose Register. Complete any Steam confirmation requested.</li><li>Paste the key into the field above. This is not your Steam password or Steam Guard code.</li></ol><p>If Steam does not let you register a key, check the account requirements shown on that page. If a key is already saved here, leave the field blank.</p></details>
+    </section>
+    <section class="setup-step hidden" id="setup-profile" aria-labelledby="profile-heading"><p class="step-label">Step 2 of 3</p><h3 id="profile-heading">Steam profile</h3><label for="steam-url">Profile URL</label><input id="steam-url" type="url" placeholder="https://steamcommunity.com/id/your-name"><details><summary>Which link should I use?</summary><ol class="guide"><li>In Steam Community, open your own profile and copy its page URL. Use <code>https://steamcommunity.com/id/your-name</code> or <code>https://steamcommunity.com/profiles/your-17-digit-ID</code>.</li><li>Open Edit Profile → Privacy Settings. Set My profile and Game details to Public.</li><li>To import playtime, also turn off the option that keeps total playtime private.</li></ol></details></section>
+    <section class="setup-step hidden" id="setup-notion" aria-labelledby="notion-heading"><p class="step-label">Step 3 of 3</p><h3 id="notion-heading">Notion connection</h3><label for="notion-token">Integration token</label><input id="notion-token" type="password" autocomplete="off" placeholder="ntn_…"><p id="token-memory" class="hint"></p>
+      <details open><summary>Where do I find my Notion token?</summary><ol class="guide"><li>Open <a href="https://www.notion.so/my-integrations" target="_blank" rel="noopener noreferrer">Notion integrations</a> in your browser. Sign in with the same account and workspace you use for your game library.</li><li>Select your existing internal integration. Open Configuration and copy the API token, also called Internal Integration Secret. In some versions, you can copy it from Settings → Connections → the integration's ••• menu.</li><li>If you do not have one, create a new internal integration, name it Steam Sync and choose your workspace. Enable Read content, Insert content and Update content.</li><li>Paste the token above. It is not an OAuth client secret. If this tool already has a saved token, leave the field blank.</li></ol><p>If you cannot create an integration, ask your workspace owner. <a href="https://www.notion.com/help/create-integrations-with-the-notion-api" target="_blank" rel="noopener noreferrer">Notion's connection guide</a></p></details>
+      <fieldset><legend>Destination</legend><label class="radio-label"><input type="radio" name="mode" value="connect" checked> Use an existing database</label><label class="radio-label"><input type="radio" name="mode" value="create"> Create a database under a page</label></fieldset>
+      <label for="notion-url" id="notion-url-label">Database URL</label><input id="notion-url" type="url" placeholder="https://www.notion.so/…"><p id="source-memory" class="hint"></p>
+      <details><summary>Choose a page and grant access</summary><ol class="guide"><li><b>Existing database:</b> open the database itself as a full page and copy its link, rather than a page that only contains a linked view.</li><li><b>New database:</b> create or open a parent page in Notion and copy that page's link. Saving Setup will create a database underneath it.</li><li>On that database or parent page, open ••• → Connections (or Add connections), select the integration you created and confirm access. A token alone does not grant access to the page.</li><li>Paste the link above. If a saved data source is detected, you can leave the URL blank to keep it.</li></ol><p>If Notion returns 404 or access denied, check the workspace and page connection first.</p></details>
+      <p class="hint privacy">Keys are saved unencrypted in a private local configuration file. Do not share that file.</p>
+    </section>
+    <p id="setup-message" class="message" role="status"></p>
+    <div class="dialog-actions"><button id="skip-setup" type="button" class="text-button">Skip for now</button><div class="actions"><button id="setup-back" type="button">Back</button><button id="setup-next" type="submit">Continue</button></div></div>
+  </form>
+</dialog>
+<script src="/static/app.js?v=12"></script>
+</body></html>

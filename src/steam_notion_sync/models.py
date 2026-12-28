@@ -15,6 +15,7 @@ class SteamGame:
     playtime_linux_minutes: int = 0
     last_played_at: datetime | None = None
     icon_hash: str = ""
+    artwork_url: str = ""
 
     @classmethod
     def from_api(cls, payload: dict[str, Any]) -> "SteamGame":
@@ -43,6 +44,8 @@ class SteamGame:
 
     @property
     def header_image_url(self) -> str:
+        if self.artwork_url:
+            return self.artwork_url
         return (
             f"https://cdn.cloudflare.steamstatic.com/steam/apps/"
             f"{self.app_id}/header.jpg"

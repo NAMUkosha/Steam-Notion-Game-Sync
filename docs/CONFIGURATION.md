@@ -1,6 +1,31 @@
 # Configuration
 
-All runtime configuration is loaded from environment variables. For local use, copy `.env.example` to `.env`. The `.env` file is ignored by Git and must remain private.
+The local web app uses its three-step **Setup** dialog. Choose **Save setup** to
+save verified connections to `.sync-settings.json` in the project folder. Later
+launches reuse this file. Saved keys are not sent back to the browser; leave a
+key input blank to keep its saved value.
+
+If this settings file does not exist, the web app reuses credentials, Steam ID
+and Notion data source ID from the project's existing `.env` file. Saving Setup
+does not overwrite `.env`. To clear saved web settings, stop the app and remove
+`.sync-settings.json`; remove or clear `.env` too if you do not want it reused.
+
+Both files contain **unencrypted credentials**, are ignored by Git, and must
+remain private. Do not include them when sharing or uploading the project folder.
+On macOS/Linux, new web settings files are created with owner-only permissions.
+
+The command-line scripts and GitHub Actions continue to use environment variables.
+For the scripts, copy `.env.example` to `.env` and fill in the values described
+below. Existing environment variables take precedence for those scripts.
+
+## Shared games and missing playtime
+
+The normal sync imports games returned by Steam's owned-games API. Family-shared
+games may not appear in that response, even when you have played them. Adding a
+game by AppID can fill metadata but does not retrieve its playtime or last-played
+date. Local Steam cache import is not implemented. Keep unavailable time data
+unchanged rather than assuming zero. Records are matched by AppID, not their
+English or localized names; duplicate records are not automatically merged.
 
 ## Steam Web API key
 

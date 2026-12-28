@@ -14,7 +14,7 @@ class SteamStoreError(RuntimeError):
 
 
 TAG_PATTERN = re.compile(
-    r'<a[^>]+class="app_tag"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL
+    r'''<a\b[^>]*\bclass=["'][^"']*\bapp_tag\b[^"']*["'][^>]*>(.*?)</a>''', re.IGNORECASE | re.DOTALL
 )
 SPACE_PATTERN = re.compile(r"\s+")
 HTML_PATTERN = re.compile(r"<[^>]+>")

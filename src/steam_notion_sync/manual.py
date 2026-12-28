@@ -10,7 +10,7 @@ from .store import SteamStoreClient
 def parse_ids(text):
     parts = list(dict.fromkeys(re.split(r"[\s,，;；]+", text.strip())))
     if not text.strip() or len(parts) > 50:
-        raise ValueError("请输入 1–50 个 AppID，以空格、逗号或换行分隔。")
+        raise ValueError("Enter 1–50 AppIDs, separated by spaces, commas or new lines.")
     return parts
 
 
@@ -18,17 +18,17 @@ def metadata(app_id):
     with urlopen(f"https://store.steampowered.com/api/appdetails?appids={app_id}&l=schinese", timeout=20) as response:
         entry = json.load(response).get(str(app_id), {})
     if not entry.get("success"):
-        raise ValueError("找不到游戏，可能已下架或受地区限制。")
+        raise ValueError("Game not found. It may be unavailable in your region or removed from Steam.")
     data = entry["data"]
     if data.get("type") != "game":
-        raise ValueError("该 AppID 不是游戏（可能是 DLC 或工具）。")
+        raise ValueError("This AppID is not a game. It may be DLC or a tool.")
     warnings = []
     try:
         tags = SteamStoreClient(timeout_seconds=10).get_popular_tags(app_id)
     except Exception:
         tags = []
     if not tags:
-        warnings.append("标签暂不可用，可稍后重新预览补全")
+        warnings.append("Tags are unavailable. Preview again later to fill them in.")
     image = data.get("header_image", "")
     return {"name": data["name"], "image": image, "tags": tags,
             "url": f"https://store.steampowered.com/app/{app_id}/", "warnings": warnings}
@@ -68,11 +68,11 @@ def preview_manual(text, token, target):
         row = {"app_id": raw, "name": "", "kind": "failed", "message": ""}
         try:
             if not re.fullmatch(r"[1-9][0-9]{0,9}", raw) or int(raw) > 4294967295:
-                raise ValueError("AppID 必须是有效的正整数。")
+                raise ValueError("AppID must be a valid positive integer.")
             app_id = int(raw)
             pages = existing.get(app_id, [])
             if len(pages) > 1:
-                raise ValueError("数据库中有重复 AppID，请先处理重复记录。")
+                raise ValueError("Duplicate AppIDs exist in the database. Resolve them before continuing.")
             info = metadata(app_id)
             body = missing_body(pages[0] if pages else {}, info)
             row.update(name=info["name"], info=info, kind="create" if not pages else ("update" if body else "unchanged"),
@@ -97,7 +97,7 @@ def execute_manual(rows, token, target):
             app_id = int(row["app_id"])
             pages = existing.get(app_id, [])
             if len(pages) > 1:
-                raise ValueError("数据库中有重复 AppID。")
+                raise ValueError("Duplicate AppIDs exist in the database.")
             page = client.retrieve_page(pages[0]["id"]) if pages else {}
             body = missing_body(page, row["info"])
             if pages:

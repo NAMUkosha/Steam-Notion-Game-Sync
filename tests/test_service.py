@@ -44,7 +44,8 @@ def page_for(item: SteamGame, **personal):
         "游戏别名": {"type": "rich_text", "rich_text": personal.get("alias", [])},
         "评分": {"type": "number", "number": personal.get("rating")},
     }
-    return {"id": "page-10", "properties": properties}
+    return {"id": "page-10", "properties": properties,
+            "cover": {"type": "external", "external": {"url": item.header_image_url}}}
 
 
 class URLParsingTests(unittest.TestCase):
@@ -107,9 +108,57 @@ class SchemaAndPreviewTests(unittest.TestCase):
         page = page_for(item, alias=[{"plain_text": "我的别名"}], rating=9.5)
         self.assertTrue(page_matches_game(page, item))
 
+    def test_preview_reports_exact_changes_and_artwork_side_effects(self) -> None:
+        item = game()
+        page = page_for(item, rating=9.5)
+        page['cover'] = None
+        page['properties']['游戏时长(h)']['number'] = 0.5
+        page['properties']['最近游玩']['date'] = None
+        action = build_preview([item], [page]).actions[0]
+        changes = {change['field']: change for change in action.changes}
+        self.assertEqual(changes['playtime']['before'], 0.5)
+        self.assertEqual(changes['playtime']['after'], 1.5)
+        self.assertIsNone(changes['last_played']['before'])
+        self.assertEqual(changes['last_played']['after'], item.last_played_at.isoformat())
+        self.assertIn('cover', changes)
+        self.assertNotIn('rating', changes)
+        self.assertNotIn('name', changes)
+
+    def test_missing_page_cover_triggers_update_even_with_artwork_property(self):
+        item = game()
+        page = page_for(item)
+        page['cover'] = None
+        action = build_preview([item], [page]).actions[0]
+        self.assertEqual(action.kind, 'update')
+        self.assertEqual([c['field'] for c in action.changes], ['cover'])
+
+    def test_last_played_alone_triggers_update(self):
+        item=game()
+        page=page_for(item)
+        page['properties']['最近游玩']['date']['start']='2023-01-01T00:00:00Z'
+        action=build_preview([item],[page]).actions[0]
+        self.assertEqual(action.kind,'update')
+        self.assertEqual([change['field'] for change in action.changes],['last_played'])
+
+    def test_unchanged_and_new_pages_have_no_field_updates(self) -> None:
+        item = game()
+        self.assertEqual(build_preview([item], [page_for(item)]).actions[0].changes, [])
+        self.assertEqual(build_preview([item], []).actions[0].changes, [])
+
     def test_empty_last_played_date_matches(self) -> None:
         item = game(last_played=False)
         self.assertTrue(page_matches_game(page_for(item), item))
+
+    def test_notion_minute_precision_does_not_trigger_update(self) -> None:
+        item = SteamGame(
+            app_id=10, name="Example Game", playtime_minutes=90,
+            last_played_at=datetime(2024, 1, 2, 3, 4, 56, tzinfo=timezone.utc),
+        )
+        page = page_for(item)
+        page["properties"]["最近游玩"]["date"]["start"] = "2024-01-02T11:04:00+08:00"
+        self.assertTrue(page_matches_game(page, item))
+        page["properties"]["最近游玩"]["date"]["start"] = "2024-01-02T11:03:00+08:00"
+        self.assertFalse(page_matches_game(page, item))
 
 
 if __name__ == "__main__":

@@ -1,10 +1,13 @@
 .env
+.sync-settings.json
+.sync-settings-*
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
 .tag-cache.json
+.artwork-cache.json
 dist/
 build/
 *.egg-info/

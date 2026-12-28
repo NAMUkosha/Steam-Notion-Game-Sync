@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from .models import SteamGame
+from .artwork import load_artwork
 
 
 class SteamAPIError(RuntimeError):
@@ -78,4 +79,6 @@ class SteamClient:
             raise SteamAPIError("Steam returned an invalid games list.")
 
         games = [SteamGame.from_api(item) for item in raw_games]
+        artwork = load_artwork()
+        games = [replace(game, artwork_url=artwork.get(str(game.app_id), "")) for game in games]
         return sorted(games, key=lambda game: game.name.casefold())
