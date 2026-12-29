@@ -1,10 +1,19 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
 from steam_notion_sync.artwork import preview_artwork, apply_artwork, image_health
 from steam_notion_sync.models import SteamGame
 
 
 class ArtworkTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        cache = patch('steam_notion_sync.artwork.CACHE_PATH', Path(temporary.name) / '.artwork-cache.json')
+        cache.start()
+        self.addCleanup(cache.stop)
+
     @patch('steam_notion_sync.artwork.image_health', return_value='ok')
     @patch('steam_notion_sync.artwork.resolve_artwork')
     def test_missing_icon_uses_real_steam_icon_without_replacing_cover(self, resolve, health):

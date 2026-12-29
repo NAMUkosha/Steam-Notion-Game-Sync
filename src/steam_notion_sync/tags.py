@@ -10,7 +10,7 @@ from .store import SteamStoreClient
 CACHE_PATH = Path(__file__).resolve().parents[2] / '.tag-cache.json'
 
 
-def preview_tags(pages, games):
+def preview_tags(pages, games, progress=None):
     try:
         cache = json.loads(CACHE_PATH.read_text())
         if not isinstance(cache, dict):
@@ -22,7 +22,10 @@ def preview_tags(pages, games):
         names.setdefault(game.name.strip().casefold(), []).append(game.app_id)
     store = SteamStoreClient(timeout_seconds=10)
     rows = []
-    for page in pages:
+    dirty = False
+    for index, page in enumerate(pages):
+        if progress:
+            progress('Checking missing tags', index, len(pages), 'Reading tags')
         props = page.get('properties', {})
         if props.get('游戏标签', {}).get('multi_select'):
             continue
@@ -43,6 +46,7 @@ def preview_tags(pages, games):
                     tags = store.get_popular_tags(int(app_id), limit=6)
                     if tags:
                         cache[key] = tags
+                        dirty = True
                     time.sleep(.45)
                 if tags:
                     row.update(kind='fill', tags=tags[:6])
@@ -52,7 +56,8 @@ def preview_tags(pages, games):
                 row['message'] = 'Could not read Steam tags. No change is planned; retry later.'
         rows.append(row)
     try:
-        save_settings(CACHE_PATH, cache)
+        if dirty:
+            save_settings(CACHE_PATH, cache)
     except OSError:
         pass
     return rows

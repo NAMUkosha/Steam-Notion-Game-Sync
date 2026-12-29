@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 from .models import SteamGame
 from .artwork import load_artwork
+from .http import read_json
 
 
 class SteamAPIError(RuntimeError):
@@ -29,8 +30,9 @@ class SteamClient:
             headers={"User-Agent": "steam-notion-game-sync/0.1"},
         )
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
-                payload: dict[str, Any] = json.load(response)
+            payload: dict[str, Any] = read_json(request, timeout=self.timeout_seconds)
+        except RuntimeError as error:
+            raise SteamAPIError(str(error)) from None
         except HTTPError as error:
             if error.code in (401, 403):
                 raise SteamAPIError("Steam rejected the API key.") from error
@@ -60,8 +62,9 @@ class SteamClient:
             headers={"User-Agent": "steam-notion-game-sync/0.1"},
         )
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
-                payload: dict[str, Any] = json.load(response)
+            payload: dict[str, Any] = read_json(request, timeout=self.timeout_seconds)
+        except RuntimeError as error:
+            raise SteamAPIError(str(error)) from None
         except HTTPError as error:
             if error.code in (401, 403):
                 raise SteamAPIError(

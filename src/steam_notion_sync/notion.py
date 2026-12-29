@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import threading
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .models import SteamGame
+from .http import retry_delay
+from .query_control import checkpoint
 
 
 # Keep this in the same order as the current "Steam 游戏库" data source.  Notion
@@ -47,12 +50,32 @@ class NotionAPIError(RuntimeError):
     """Raised when Notion cannot return a usable API response."""
 
 
+class RequestPacer:
+    """Space request starts across workers; let network waits overlap."""
+    def __init__(self, interval=.36):
+        self.interval = interval
+        self.lock = threading.Lock()
+        self.next_start = 0.
+
+    def wait(self):
+        with self.lock:
+            delay = self.next_start - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            self.next_start = time.monotonic() + self.interval
+
+    def defer(self, seconds):
+        with self.lock:
+            self.next_start = max(self.next_start, time.monotonic() + seconds)
+
+
 @dataclass
 class NotionClient:
     token: str
     timeout_seconds: int = 30
     base_url: str = "https://api.notion.com/v1"
     api_version: str = "2026-03-11"
+    _pacer: RequestPacer = field(default_factory=RequestPacer, init=False, repr=False)
 
     def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None
@@ -70,12 +93,17 @@ class NotionClient:
             },
         )
         for attempt in range(4):
+            checkpoint()
+            self._pacer.wait()
             try:
                 with urlopen(request, timeout=self.timeout_seconds) as response:
                     return json.load(response)
             except HTTPError as error:
-                if error.code == 429 and attempt < 3:
-                    time.sleep(float(error.headers.get("Retry-After", "1")))
+                if error.code in (429, 529):
+                    self._pacer.defer(retry_delay(error.headers, attempt))
+                if error.code in (429, 529, 500, 502, 503, 504) and attempt < 3 and (method != 'POST' or path != '/pages' or error.code in (429,529)):
+                    if error.code not in (429,529):
+                        time.sleep(retry_delay(error.headers, attempt))
                     continue
                 try:
                     details = json.loads(error.read().decode("utf-8")).get("message", "")
@@ -86,7 +114,7 @@ class NotionClient:
                     f"Notion API returned HTTP {error.code}{suffix}"
                 ) from error
             except (URLError, TimeoutError) as error:
-                if attempt < 3:
+                if attempt < 3 and not (method == 'POST' and path == '/pages'):
                     time.sleep(1.5 * (attempt + 1))
                     continue
                 raise NotionAPIError(

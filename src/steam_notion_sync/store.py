@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
+from .http import retry_delay
+from .query_control import checkpoint
 
 
 class SteamStoreError(RuntimeError):
@@ -35,6 +37,7 @@ class SteamStoreClient:
     def get_popular_tags(self, app_id: int, *, limit: int = 6) -> list[str]:
         request = Request(f"https://store.steampowered.com/app/{app_id}/?l=schinese")
         for attempt in range(3):
+            checkpoint()
             try:
                 with self._opener.open(request, timeout=self.timeout_seconds) as response:
                     page = response.read().decode("utf-8", errors="replace")
@@ -42,11 +45,11 @@ class SteamStoreClient:
             except HTTPError as error:
                 if error.code in (403, 404):
                     return []
-                if attempt == 2:
+                if attempt == 2 or error.code not in (429, 500, 502, 503, 504):
                     raise SteamStoreError(
                         f"Steam Store returned HTTP {error.code} for app {app_id}."
                     ) from error
-                time.sleep(attempt + 1)
+                time.sleep(retry_delay(error.headers, attempt))
             except (URLError, TimeoutError) as error:
                 if attempt == 2:
                     raise SteamStoreError(

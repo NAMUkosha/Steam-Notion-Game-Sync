@@ -8,6 +8,8 @@ from urllib.request import Request, urlopen
 
 from .settings import save_settings
 from .notion import plain_text
+from .http import read_json
+from .query_control import checkpoint, bind_control, current_control
 
 CACHE_PATH = Path(__file__).resolve().parents[2] / ".artwork-cache.json"
 
@@ -21,11 +23,11 @@ def load_artwork():
 
 
 def resolve_artwork_info(app_id):
-    with urlopen(f"https://store.steampowered.com/api/appdetails?appids={int(app_id)}&l=english", timeout=20) as response:
-        entry = json.load(response).get(str(app_id), {})
+    entry = read_json(f"https://store.steampowered.com/api/appdetails?appids={int(app_id)}&l=english").get(str(app_id), {})
     if not entry.get("success") or not entry["data"].get("header_image"):
         raise ValueError("Steam did not return artwork for this game.")
     url = entry["data"]["header_image"]
+    checkpoint()
     with urlopen(Request(url, method="HEAD"), timeout=15) as response:
         if not response.headers.get("Content-Type", "").startswith("image/"):
             raise ValueError("Steam artwork did not return an image.")
@@ -38,6 +40,8 @@ def resolve_artwork(app_id):
 
 def remember_artwork(app_id, url):
     cache = load_artwork()
+    if cache.get(str(app_id)) == url:
+        return
     cache[str(app_id)] = url
     save_settings(CACHE_PATH, cache)
 
@@ -48,6 +52,7 @@ def _external_url(asset):
 
 def image_health(url):
     """Only definitive failures count as broken; timeouts are not proof."""
+    checkpoint()
     try:
         with urlopen(Request(url, method='HEAD'), timeout=6) as response:
             return 'ok' if response.headers.get('Content-Type', '').startswith('image/') else 'broken'
@@ -57,7 +62,7 @@ def image_health(url):
         return 'unknown'
 
 
-def preview_artwork(pages, games):
+def preview_artwork(pages, games, progress=None, *, missing_only=False, force=False):
     names = {}
     games_by_id = {game.app_id: game for game in games}
     for game in games:
@@ -69,11 +74,38 @@ def preview_artwork(pages, games):
             url = _external_url(asset)
             if url:
                 urls.add(url)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        health = dict(zip(urls, pool.map(image_health, urls)))
+    health_path = CACHE_PATH.with_name('.image-health-cache.json')
+    try:
+        cached = json.loads(health_path.read_text(encoding='utf-8'))
+        if not isinstance(cached, dict):
+            cached = {}
+    except (OSError, ValueError):
+        cached = {}
+    now = time.time()
+    health = {url: item['status'] for url, item in cached.items() if url in urls and isinstance(item, dict)
+              and item.get('status') in ('ok','broken') and now - item.get('at',0) < (21600 if item['status']=='ok' else 300)}
+    if force:
+        health = {}
+    if missing_only:
+        health = {url:'ok' for url in urls}
+    missing = urls - health.keys()
+    with ThreadPoolExecutor(max_workers=8, initializer=bind_control, initargs=(current_control(),)) as pool:
+        for index, (url, status) in enumerate(zip(missing, pool.map(image_health, missing))):
+            health[url] = status
+            if progress:
+                progress('Checking artwork & icons', index + 1, len(missing), 'Verifying image links')
+    fresh = {url:{'status':status, 'at':cached.get(url, {}).get('at', now) if url not in missing else now}
+             for url,status in health.items() if status in ('ok','broken')}
+    if fresh != cached and not missing_only:
+        try:
+            save_settings(health_path, fresh)
+        except OSError:
+            pass
     rows = []
     resolved = {}
-    for page in pages:
+    for index, page in enumerate(pages):
+        if progress:
+            progress('Checking artwork & icons', index, len(pages), 'Checking missing artwork')
         props = page.get('properties', {})
         name = plain_text(props.get('游戏名称', {}).get('title'))
         files = props.get('封面', {}).get('files') or []

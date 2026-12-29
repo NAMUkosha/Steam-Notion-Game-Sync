@@ -46,10 +46,9 @@ class UnifiedUpdateTests(unittest.TestCase):
         props = plan['operations'][0]['body']['properties']
         self.assertEqual(set(props), {'游戏名称','Steam AppID','游戏平台','Steam 链接','首次同步'})
         client, rows = self.apply(plan)
-        # A matching record appearing after the check is patched, never duplicated.
-        self.assertEqual(client._request.call_args.args[0], 'PATCH')
-        self.assertNotIn('首次同步', client._request.call_args.args[2]['properties'])
-        self.assertEqual(rows[0]['kind'],'updated')
+        # A matching record appearing after checking needs neither a duplicate nor a no-op PATCH.
+        client._request.assert_not_called()
+        self.assertEqual(rows[0]['kind'],'skipped')
 
     @patch('steam_notion_sync.updates.preview_tags')
     def test_tags_added_after_check_are_preserved(self, tags):

@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="session-token"]').content;
 const dialog = $('setup-dialog');
 let settings = {}, step = 0, working = false, polling = false, steamVerified = false, updatePlanReady = false;
+let queryJob = null, pausePending = false;
+let checkScanMode = 'quick';
 const steps = ['setup-key', 'setup-profile', 'setup-notion'];
 function refreshSetupStatus() {
   const keySaved = Boolean(settings.has_steam_key && !$('steam-key').value.trim());
@@ -33,11 +35,11 @@ async function api(path, options = {}) {
 const post = (path, body) => api(path, {method:'POST', ...(body ? {body:JSON.stringify(body)} : {})});
 function controls() {
   for (const el of document.querySelectorAll('input,textarea,button')) {
-    if (['open-setup','close-setup','skip-setup'].includes(el.id)) continue;
+    if (['open-setup','close-setup','skip-setup','pause-query'].includes(el.id)) continue;
     el.disabled = working || polling;
   }
   const selected = selectedCategories();
-  const needsSteam = selected.some(key => ['games','activity'].includes(key));
+  const needsSteam = selected.some(key => ['games','activity','achievements'].includes(key));
   $('check-updates').disabled ||= !settings.notion_ready || !selected.length || (needsSteam && !settings.steam_ready);
   $('apply-updates').disabled ||= !updatePlanReady;
   $('family-preview').disabled ||= !settings.configured || !$('family-file').files.length;
@@ -167,7 +169,7 @@ $('manual-apply').onclick=async()=>{
   catch(error){message('manual-message',error.message,true)}finally{working=false;$('manual-apply').classList.add('hidden');controls();}
 };
 controls();working=true;controls();
-readSettings().then(()=>{working=false;controls();if(!settings.configured)openSetup();}).catch(error=>{working=false;controls();message('app-message',error.message,true);openSetup();});
+readSettings().then(async()=>{working=false;controls();if(!settings.configured)openSetup();const state=await api('/api/updates/status');if(state.job)await watchUpdates(state);}).catch(error=>{working=false;controls();message('app-message',error.message,true);openSetup();});
 
 function changeValue(value, field) {
   if (value === null || value === undefined || value === '') return 'Not set';
@@ -182,7 +184,7 @@ function changeValue(value, field) {
 function selectedCategories() { return [...document.querySelectorAll('input[name="update-category"]:checked')].map(input=>input.value); }
 function clearConfirmations(){
   updatePlanReady=false;
-  for(const id of ['apply-updates','manual-apply','family-apply'])$(id).classList.add('hidden');
+  for(const id of ['apply-updates','retry-updates','manual-apply','family-apply'])$(id).classList.add('hidden');
 }
 function updateOverview(data) {
   for(const key of ['create','update','unchanged'])$(`count-${key}`).textContent=data?data[key]:'—';
@@ -203,8 +205,15 @@ function resultRow(item) {
   if(item.message) {const note=document.createElement('p');note.className='hint';note.textContent=item.message;article.append(note);}
   return article;
 }
-function renderUpdateGroups(groups) {
+function renderUpdateGroups(groups, schemaChanges=[]) {
   $('update-groups').replaceChildren();
+  if(schemaChanges.length) {
+    const section=document.createElement('section');section.className='update-group';
+    const heading=document.createElement('h3');heading.textContent='Database properties';heading.className='schema-heading';section.append(heading);
+    const note=document.createElement('p');note.className='hint';note.textContent='These properties will be prepared when you apply updates. Existing columns and custom formulas are reused.';section.append(note);
+    for(const change of schemaChanges)section.append(resultRow({name:change.name,message:`${change.action==='convert'?'Convert Number to':'Add'} ${change.type==='formula'?'Formula':change.name.toLowerCase().includes('price')?'Number (CNY)':'Number'}`}));
+    $('update-groups').append(section);
+  }
   for(const group of groups) {
     const section=document.createElement('section');section.className='update-group';
     const header=document.createElement('div');header.className='result-heading';
@@ -230,33 +239,129 @@ function renderUpdateGroups(groups) {
   }
 }
 for(const input of document.querySelectorAll('input[name="update-category"]'))input.onchange=()=>{
+  refreshCheckPreset();
   clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
   message('updates-message','Selection changed. Check updates to refresh the preview.');controls();
 };
+function refreshCheckPreset() {
+  const all=[...document.querySelectorAll('input[name="update-category"]')].every(input=>input.checked);
+  $('preset-quick').setAttribute('aria-pressed',String(all&&checkScanMode==='quick'));
+  $('preset-full').setAttribute('aria-pressed',String(all&&checkScanMode==='full'));
+  $('preset-custom').classList.toggle('hidden',all);
+  $('preset-description').textContent=(all?'':'Custom selection · ')+(checkScanMode==='quick'
+    ?'Quick scan: update games, playtime and achievements; fill missing prices, tags and artwork. Existing images are not rechecked.'
+    :'Full scan: refresh prices and achievements from Steam, verify all external image links, and fill missing tags. This takes longer.');
+}
+function selectCheckPreset(mode) {
+  checkScanMode=mode;
+  for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=true;
+  clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
+  refreshCheckPreset();message('updates-message','Check preset changed. Run Check updates to refresh the preview.');controls();
+}
+$('preset-quick').onclick=()=>selectCheckPreset('quick');
+$('preset-full').onclick=()=>selectCheckPreset('full');
+function showUpdatePreview(data) {
+  if(['quick','full'].includes(data.scan_mode))checkScanMode=data.scan_mode;
+  const checkedTypes=data.groups.map(group=>group.key).filter(Boolean);
+  if(checkedTypes.length)for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=checkedTypes.includes(input.value);
+  refreshCheckPreset();
+  updateOverview(data.overview);renderUpdateGroups(data.groups,data.schema_changes||[]);updatePlanReady=data.has_changes;
+  if(data.overview.incomplete)$('count-unchanged').textContent='—';
+  $('apply-updates').classList.toggle('hidden',!updatePlanReady);
+  const issues=data.groups.some(group=>group.status==='error'||group.attention);
+  const attention=data.overview.attention||0;
+  message('updates-message',(data.has_changes?'Review the changes, then apply updates.':issues?'Review the items that need attention below.':'All checked games are up to date.')+(attention?` ${attention} games need attention; their existing data is kept.`:''));
+}
+function showUpdateProgress(job) {
+  if(job.mode==='check'&&['quick','full'].includes(job.scan_mode)) {
+    checkScanMode=job.scan_mode;
+    if(job.categories)for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=job.categories.includes(input.value);
+    refreshCheckPreset();
+  }
+  queryJob=job.mode==='check'&&job.status==='running'?job:null;
+  const pauseButton=$('pause-query');
+  pauseButton.classList.toggle('hidden',!queryJob);
+  pauseButton.disabled=pausePending||!queryJob;
+  pauseButton.textContent=job.paused?'Resume query':'Pause query';
+  pauseButton.setAttribute('aria-pressed',String(Boolean(job.paused)));
+  $('pause-query-note').classList.toggle('hidden',!queryJob||!job.paused);
+  $('update-progress').classList.remove('hidden');
+  const checking=job.mode==='check';
+  const staged=checking&&job.stages?.length;
+  $('update-detail').classList.toggle('hidden',!staged);
+  if(staged)$('update-detail').textContent=`${job.name?job.name+' · ':''}${job.status==='completed'?'All selected stages completed':job.total?job.current+' of '+job.total+' items in this stage':job.stage===1?'Preparing this stage':'No items require checking in this stage'}`;
+  $('update-task').textContent=`${queryJob&&job.paused?'Paused · ':''}${job.task}${job.name?' · '+job.name:''}${job.total?' · '+job.current+' of '+job.total+(checking?' items':' games'):''}`;
+  $('update-bar').max=Math.max(1,job.total);
+  if(job.total)$('update-bar').value=job.current;else $('update-bar').removeAttribute('value');
+  if(staged) {
+    $('update-task').textContent=`${job.paused?'Paused · ':''}${job.task} · Stage ${job.stage} of ${job.stages.length}`;
+    $('update-bar').max=job.stages.length;
+    $('update-bar').value=job.status==='completed'?job.stages.length:Math.max(0,job.stage-1);
+    $('update-bar').setAttribute('aria-label','Check stages completed');
+  } else $('update-bar').setAttribute('aria-label','Games processed');
+  const success=(job.created||0)+(job.updated||0), skipped=job.skipped||0;
+  $('update-success').textContent=checking?`${job.current} checked`:`${success} updated${skipped?' · '+skipped+' skipped':''}`;
+  $('update-remaining').textContent=job.total?`${Math.max(0,job.total-job.current)} remaining`:'';
+  $('update-failed').textContent=checking?'':`${(job.failures||[]).length} failed`;
+}
+$('pause-query').onclick=async()=>{
+  if(!queryJob||pausePending)return;
+  const requested=queryJob;
+  pausePending=true;$('pause-query').disabled=true;
+  try {
+    const data=await post('/api/updates/pause',{job_id:requested.id,paused:!requested.paused});
+    showUpdateProgress(data.job);
+  }catch(error){message('updates-message',error.message,true)}
+  finally{pausePending=false;$('pause-query').disabled=!queryJob;}
+};
+async function watchUpdates(initial=null) {
+  polling=true;controls();
+  try {
+    let state=initial;
+    while(true) {
+      state=state||await api('/api/updates/status');
+      const job=state.job;
+      if(!job)return;
+      showUpdateProgress(job);
+      if(job.status!=='running') {
+        $('retry-updates').classList.toggle('hidden',!state.retry_available);
+        if(job.mode==='check'&&state.preview)showUpdatePreview(state.preview);
+        if(job.mode==='apply') {
+          const rows=job.rows||[];
+          $('update-groups').replaceChildren();
+          rows.filter(row=>row.kind==='failed').forEach(row=>$('update-groups').append(resultRow(row)));
+          message('updates-message',job.error||`Finished: ${job.created||0} added, ${job.updated||0} updated, ${job.skipped||0} skipped, ${(job.failures||[]).length} failed.${job.schema_updated?' '+job.schema_updated+' database properties prepared.':''}`,job.status==='failed');
+        } else if(job.error)message('updates-message',job.error,true);
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,700));state=null;
+    }
+  } finally {polling=false;controls();}
+}
 $('check-updates').onclick=async()=>{
   const categories=selectedCategories();if(!categories.length)return;
   working=true;controls();clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
   $('check-updates').textContent='Checking…';
-  message('updates-message','Checking selected types. Artwork and tags may take a few minutes. No changes are being written.');
+  $('update-progress').classList.add('hidden');
+  message('updates-message','Checking selected types. First checks may take several minutes.');
   try {
-    const useSteam=categories.some(key=>['games','activity'].includes(key))||(categories.includes('artwork')&&settings.steam_ready);
+    const useSteam=categories.some(key=>['games','activity','achievements'].includes(key))||(categories.includes('artwork')&&settings.steam_ready);
     await post(useSteam?'/api/settings/connect':'/api/settings/connect?steam=false');
-    const data=await post('/api/updates/check',{categories});
-    updateOverview(data.overview);renderUpdateGroups(data.groups);updatePlanReady=data.has_changes;
-    $('apply-updates').classList.toggle('hidden',!updatePlanReady);
-    const issues=data.groups.some(group=>group.status==='error'||group.attention);
-    message('updates-message',data.has_changes?'Review the grouped changes, then confirm. Only selected types will be written.':issues?'No updates ready. Review the items that need attention below.':'No changes found for the selected types.');
+    const data=await post('/api/updates/check?background=true',{categories,scan_mode:checkScanMode});
+    if(data.job_id)await watchUpdates();else showUpdatePreview(data);
   }catch(error){message('updates-message',error.message,true)}finally{working=false;$('check-updates').textContent='Check updates';controls();}
 };
-$('apply-updates').onclick=async()=>{
-  working=true;controls();$('apply-updates').textContent='Updating…';message('updates-message','Applying reviewed updates. Keep this page open…');
+async function startUpdates(retry=false) {
+  working=true;clearConfirmations();controls();
+  message('updates-message',retry?'Retrying failed items…':'Applying reviewed updates…');
   try {
-    const data=await post('/api/updates/apply');
-    message('updates-message',`Finished: ${data.rows.filter(row=>row.kind==='created').length} added, ${data.rows.filter(row=>row.kind==='updated').length} updated, ${data.rows.filter(row=>row.kind==='skipped').length} skipped, ${data.rows.filter(row=>row.kind==='failed').length} failed. Check updates again to refresh the preview.`);
-    const failed=data.rows.filter(row=>row.kind==='failed');
-    if(failed.length){const heading=document.createElement('h3');heading.textContent='Could not update';$('update-groups').append(heading);failed.forEach(row=>$('update-groups').append(resultRow(row)));}
-  }catch(error){message('updates-message',error.message,true)}finally{working=false;clearConfirmations();$('apply-updates').textContent='Confirm updates';controls();}
-};
+    await post('/api/updates/apply?background=true'+(retry?'&retry=true':''));
+    await watchUpdates();
+  }catch(error){message('updates-message',error.message+' Refresh this page to reconnect to any running sync.',true)}
+  finally{working=false;controls();}
+}
+$('apply-updates').onclick=()=>startUpdates();
+$('retry-updates').onclick=()=>startUpdates(true);
 for(const anchor of document.querySelectorAll('.tooltip-anchor')) {
   anchor.addEventListener('pointerleave',()=>anchor.classList.remove('tooltip-dismissed'));
   anchor.addEventListener('focusout',()=>anchor.classList.remove('tooltip-dismissed'));

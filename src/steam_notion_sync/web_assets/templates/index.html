@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="session-token" content="{{ session_token }}">
   <title>Syncade — Steam to Notion</title>
-  <link rel="stylesheet" href="/static/app.css?v=16">
+  <link rel="stylesheet" href="/static/app.css?v=20">
 </head>
 <body>
 <header class="site-header"><div class="topbar"><div class="brand-group"><a class="brand" href="/">Syncade</a><nav class="brand-links" aria-label="Connected services and source code"><span class="tooltip-anchor"><a id="steam-profile-link" class="brand-link" href="https://steamcommunity.com/my/" target="_blank" rel="noopener noreferrer" aria-label="Open your Steam profile" aria-describedby="tooltip-steam"><img src="/static/brands/steam.svg" width="24" height="24" alt="Steam"></a><span class="tooltip" role="tooltip" id="tooltip-steam">View your Steam profile</span></span><span class="tooltip-anchor"><a id="notion-destination-link" class="brand-link" href="https://www.notion.so/" target="_blank" rel="noopener noreferrer" aria-label="Open Notion" aria-describedby="tooltip-notion"><img src="/static/brands/notion.svg" width="24" height="24" alt="Notion"></a><span class="tooltip" role="tooltip" id="tooltip-notion">Open Notion</span></span><span class="tooltip-anchor"><a class="brand-link" href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync" target="_blank" rel="noopener noreferrer" aria-label="Open Syncade on GitHub" aria-describedby="tooltip-github"><img src="/static/brands/github.svg" width="24" height="24" alt="GitHub"></a><span class="tooltip tooltip-end" role="tooltip" id="tooltip-github">View the source repository</span></span></nav></div><button id="open-setup" class="setup-button"><span class="status-slot"><svg id="setup-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span><span>Setup</span></button></div></header>
@@ -15,17 +15,28 @@
     <section class="panel sync-panel" aria-label="Sync tools">
       <nav class="tabs" aria-label="Sync mode"><button id="tab-library" aria-pressed="true">Steam library</button><button id="tab-manual" aria-pressed="false">Add by AppID</button><button id="tab-family" aria-pressed="false">Family library</button></nav>
       <div id="library-view">
-        <h2>Library updates</h2>
+        <h2>Check updates</h2>
+        <div class="actions check-presets" role="group" aria-label="Check preset"><button id="preset-quick" aria-pressed="true">Quick check</button><button id="preset-full" aria-pressed="false">Full check</button><span id="preset-custom" class="hint hidden">Custom selection</span></div>
+        <p id="preset-description" class="hint">Update games, playtime and achievements; fill missing prices, tags and artwork. Existing images are not rechecked.</p>
         <fieldset class="check-options"><legend>Check for</legend>
           <label><input type="checkbox" name="update-category" id="check-games" value="games" checked> Games &amp; details</label>
           <label><input type="checkbox" name="update-category" id="check-activity" value="activity" checked> Playtime &amp; last played</label>
           <label><input type="checkbox" name="update-category" id="check-artwork" value="artwork" checked> Artwork &amp; icons</label>
           <label><input type="checkbox" name="update-category" id="check-tags" value="tags" checked> Missing tags</label>
+          <label><input type="checkbox" name="update-category" id="check-prices" value="prices" checked> Retail prices</label>
+          <label><input type="checkbox" name="update-category" id="check-achievements" value="achievements" checked> Achievements</label>
         </fieldset>
-        <p class="hint">Only selected types will be updated. Artwork and tag checks may take a few minutes.</p>
-        <div class="actions"><button id="check-updates">Check updates</button><button id="apply-updates" class="primary hidden">Confirm updates</button></div>
+        <p class="hint">Only selected types will be updated. Retail prices use the China store list price (CNY). First checks may take several minutes; cached checks are faster.</p>
+        <div class="actions"><button id="check-updates">Check updates</button><button id="apply-updates" class="primary hidden">Apply updates</button><button id="retry-updates" class="hidden">Retry failed items</button></div>
         <p id="updates-message" class="message" role="status"></p>
-        <div class="table-wrap"><table class="overview-table"><caption>Latest check</caption><thead><tr><th scope="col">New games</th><th scope="col">Games to update</th><th scope="col">No planned changes</th></tr></thead><tbody><tr><td id="count-create">—</td><td id="count-update">—</td><td id="count-unchanged">—</td></tr></tbody></table></div>
+        <div class="table-wrap"><table class="overview-table"><caption>Latest check</caption><thead><tr><th scope="col">New games</th><th scope="col">Updates available</th><th scope="col">No updates needed</th></tr></thead><tbody><tr><td id="count-create">—</td><td id="count-update">—</td><td id="count-unchanged">—</td></tr></tbody></table></div>
+        <section id="update-progress" class="sync-progress hidden" aria-label="Sync progress" aria-live="polite">
+          <div class="progress-heading"><p id="update-task">Preparing updates</p><button id="pause-query" class="text-button hidden" aria-pressed="false">Pause query</button></div>
+          <p id="update-detail" class="hint hidden"></p>
+          <p id="pause-query-note" class="hint hidden">Paused. Requests already in progress may finish. Resume to continue from here.</p>
+          <progress id="update-bar" max="1" value="0" aria-label="Games processed"></progress>
+          <div class="progress-counts"><span id="update-success">0 updated</span><span id="update-remaining">0 remaining</span><span id="update-failed">0 failed</span></div>
+        </section>
         <div id="update-groups" aria-label="Updates by type"></div>
       </div>
       <div id="manual-view" class="hidden"><h2>Add games by AppID</h2><p class="muted">Add games or fill missing artwork, links and tags. Playtime stays unchanged.</p><label for="manual-ids">Steam AppIDs</label><textarea id="manual-ids" rows="4" placeholder="570, 730, 1245620" aria-describedby="manual-limit"></textarea><p class="hint" id="manual-limit">Up to 50 IDs, separated by commas, spaces or new lines.</p><div class="actions"><button id="manual-preview">Preview games</button><button id="manual-apply" class="hidden">Confirm changes</button></div><p id="manual-message" class="message" role="status"></p><div id="manual-rows"></div></div>
@@ -67,5 +78,5 @@
     <div class="dialog-actions"><button id="skip-setup" type="button" class="text-button">Skip for now</button><div class="actions"><button id="setup-back" type="button">Back</button><button id="setup-next" type="submit">Continue</button></div></div>
   </form>
 </dialog>
-<script src="/static/app.js?v=16"></script>
+<script src="/static/app.js?v=20"></script>
 </body></html>

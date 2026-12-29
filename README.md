@@ -3,7 +3,7 @@
 Synchronize a public Steam library into a structured Notion game database from
 a private local web app.
 
-The project imports stable Steam metadata, keeps playtime current, adds Steam artwork, and optionally collects localized popular store tags. It is designed around a strict ownership rule: the sync updates machine-owned fields while leaving ratings, reviews, prices, and personal progress untouched.
+The project imports stable Steam metadata, keeps playtime current, adds Steam artwork, and optionally collects localized popular store tags. It is designed around a strict ownership rule: the sync updates machine-owned fields while leaving ratings, reviews, purchase prices, and personal progress untouched.
 
 > **Project status:** functional early release. Test with a separate Notion page before pointing it at a personal database.
 
@@ -16,7 +16,9 @@ The project imports stable Steam metadata, keeps playtime current, adds Steam ar
 - Imports up to six popular tags from the Simplified Chinese Steam store page.
 - Preserves user-managed Notion properties.
 - Supports rerunning after network interruptions.
-- Caches store tags locally to reduce repeated requests.
+- Caches store tags, image health, CN retail prices and achievement counts locally to reduce repeated requests.
+- Checks six categories in one read-only preview, then applies only changed fields.
+- Shows live task progress, updated/remaining/failed counts, and retries failed items without repeating successful writes.
 - Includes a guided local web interface with connection tests, a read-only
   change preview, progress reporting, and incremental updates.
 - Accepts Steam profile and Notion links; users do not need to extract internal
@@ -47,17 +49,73 @@ later launches reuse the environment. A terminal window opens, followed by the
 local setup/sync page at `http://127.0.0.1:8765/`.
 
 Complete the guided setup, select the types to check, choose **Check updates**,
-then review and **Confirm updates**. The four types are games and details,
-playtime and last played, artwork and icons, and missing tags. Only selected
+then review and **Apply updates**. The six types are games and details,
+playtime and last played, artwork and icons, missing tags, retail prices, and achievements. Only selected
 types are checked and written. The overview table counts unique game records;
 each category shows its own count, the first three items, and an expandable list.
 The preview lists new game names and each updated field with its previous and
 next value. Ratings, reviews and other personal fields are preserved.
-Each confirmed preview can run only once. Generate a new preview before retrying
-a finished or failed sync so completed additions are not submitted again.
+
+**Quick check** is the default preset: check games/activity, use incremental
+achievement caching, and fill missing prices, tags and artwork. Existing prices
+(including verified zero prices) and existing image links are not rechecked.
+**Full check** refreshes prices and achievements from Steam and verifies existing
+external image links, bypassing those caches; existing tags remain protected.
+Both presets keep all six checkboxes available. Unchecking a type shows a custom
+selection and retains the chosen quick/full scan depth. Query progress names the
+current stage and its position among the selected stages, with item counts shown
+separately. The bar counts completed stages and stays stable across substeps.
+Each confirmed preview can run only once. Use **Retry failed items** to retry only
+failed operations. Apply reuses the reviewed Steam data, queries current Notion records
+once, and skips fields already applied or edited since checking. Refreshing the browser
+restores the running job; keep the local server open. Restarting the server clears
+in-memory previews and retry queues, so run a new check after a restart.
+
+Independent numeric updates use up to three workers with a shared request pacer.
+Request starts are spaced by at least 0.36 seconds; network waits overlap instead
+of adding a fixed delay after every response. Rate-limit responses pause new requests
+across those workers. Creates and artwork changes remain ordered.
+
+While a check is running, **Pause query** stops new API requests at the next query
+boundary, including retries and image workers. Requests already in flight may finish.
+**Resume query** continues the same check with its existing results and caches.
+The pause state survives a browser refresh while the local server stays open.
+This control applies to checking data; it is hidden while applying updates.
+
+Retail prices use the China Steam Store original list price in CNY, not the sale price
+or the amount paid. The check previews any necessary database properties; applying
+updates prepares them in the existing database before writing game values.
+
+| Property | Type | Source |
+| --- | --- | --- |
+| Retail Price | Number (CNY) | Steam Store original price |
+| Achievements Unlocked | Number | Steam player achievements |
+| Total Achievements | Number | Steam player achievements |
+| Achievement Progress | Formula | Unlocked / total, blank when total is zero or unavailable |
+| Value Score | Formula | Playtime / retail price × 100, rounded to one decimal; higher is better. Blank for free, unplayed, or unavailable-price games |
+
+Existing compatible columns from earlier releases are reused under their current names,
+including `Retail price (CNY)`, `Achievements unlocked`, and `Achievements total`.
+The old generated numeric `Achievement completion` column is converted to a formula
+after appearing in the check preview. Existing formula expressions are preserved;
+formula results are never sent as page-property updates. No properties are deleted.
+Both formula defaults use `toNumber("")` for an empty numeric result. The retired `Retail Price per Hour` column is not recreated. Existing formulas are kept as edited in Notion.
+Achievement Progress returns a numeric fraction (0–1); Notion's view can display it as a percentage.
+Private/unavailable data is flagged for attention and never replaced with zero.
+Free games can have a verified zero retail price. Metrics checks include existing
+Notion games with AppIDs, including shared games; Steam may not expose their achievements.
+Prices are cached for 24 hours. Achievement caches are scoped to the player: new
+playtime or last-played activity triggers a fresh check; unchanged owned games reuse
+verified results for up to 24 hours. Shared games without a trusted activity signal
+and private/unavailable responses use a 5-minute cache.
+The first complete price check is paced and may take several minutes.
+The Store appdetails endpoint is unofficial and region availability can vary.
+Local caches overwrite fixed JSON files; images are linked rather than downloaded,
+and no per-sync log or image directories are created. Healthy image checks are cached
+for 6 hours, definitive broken links for 5 minutes, and timeouts are never cached as broken.
 
 For missing or broken images, select **Artwork & icons** and choose **Check updates**,
-review the proposed repairs, then choose **Confirm updates**. This writes only the affected
+review the proposed repairs, then choose **Apply updates**. This writes only the affected
 page covers, Files properties or square page icons. Real Steam icons are used
 when available; healthy custom icons and emoji are preserved. Timeouts are reported as unverified, not treated
 as broken images. Verified Steam store artwork URLs are cached locally so normal
@@ -67,11 +125,11 @@ one game in the Steam library. Records are never merged or assigned IDs by this
 operation; regular playtime/last-played sync still requires the correct AppID.
 
 Select **Missing tags** and choose **Check updates** to preview tags for games
-whose `游戏标签` property is empty, then **Confirm updates** to fill them. Existing tags are never replaced;
+whose `游戏标签` property is empty, then **Apply updates** to fill them. Existing tags are never replaced;
 the app rechecks them just before writing. Empty cached tag results are retried.
 Steam may not return tags for every game, so unavailable items remain unchanged.
 Extra columns, including the user-owned `简评预览` formula, are preserved. The tool
-does not delete database properties or write to the formula definition/results.
+does not delete database properties or write to personal formula definitions/results.
 
 ### Steam Family library import (experimental)
 

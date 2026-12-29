@@ -5,7 +5,7 @@ import secrets
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -19,6 +19,7 @@ from .tags import preview_tags, apply_tags
 from .family import MAX_BYTES, export_bookmarklet, parse_export, build_family_preview, public_preview, apply_family
 from .updates import CATEGORIES, prepare_updates, public_updates, apply_updates
 from .notion import NotionClient, plain_text
+from .query_control import QueryControl, controlled_queries, checkpoint
 
 from .service import (
     NotionCredentials,
@@ -54,6 +55,9 @@ class AppState:
     tags_preview: list | None = None
     family_preview: dict | None = None
     updates_preview: dict | None = None
+    updates_retry: dict | None = None
+    updates_job: dict | None = None
+    query_control: QueryControl | None = None
     manual_busy: bool = False
     library: SteamLibrary | None = None
     notion_token: str = ""
@@ -70,6 +74,12 @@ class ManualRequest(BaseModel):
 
 class UpdateCheckRequest(BaseModel):
     categories: list[str]
+    scan_mode: Literal["quick", "full", "cached"] = "cached"
+
+
+class QueryPauseRequest(BaseModel):
+    job_id: str
+    paused: bool
 
 
 class SteamRequest(BaseModel):
@@ -164,6 +174,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.tags_preview = None
         runtime.family_preview = None
         runtime.updates_preview = None
+        runtime.updates_retry = None
+        runtime.updates_job = None
         return {"title": target.title, "game_count": len(library.games) if library else 0}
 
     def saved_target(data):
@@ -184,6 +196,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
     @app.post("/api/steam/validate")
     def validate_steam(body: SteamRequest, x_session_token: str = Header(default="")):
         authorize(x_session_token)
+        if runtime.manual_busy or (runtime.job and runtime.job.status == "running"):
+            raise HTTPException(status_code=409, detail="Wait for the current operation to finish.")
         try:
             key = body.api_key.strip() or saved().get("steam_key", "")
             credentials = SteamCredentials(key, body.profile_url)
@@ -195,6 +209,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.preview = None
         runtime.family_preview = None
         runtime.updates_preview = None
+        runtime.updates_retry = None
+        runtime.updates_job = None
         return {
             "steam_id": library.steam_id,
             "game_count": len(library.games),
@@ -224,13 +240,76 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.tags_preview = None
         runtime.family_preview = None
         runtime.updates_preview = None
+        runtime.updates_retry = None
+        runtime.updates_job = None
         runtime.notion_token = notion_token
         runtime.target = target
         runtime.preview = None
         return asdict(target)
 
+    @app.get('/api/updates/status')
+    def updates_status(x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            return {'job':dict(runtime.updates_job) if runtime.updates_job else None,
+                    'retry_available':bool(runtime.updates_retry and (runtime.updates_retry['operations'] or runtime.updates_retry.get('schema', {}).get('changes'))),
+                    'preview':public_updates(runtime.updates_preview) if runtime.updates_preview is not None else None}
+
+    @app.post('/api/updates/pause')
+    def pause_query(body: QueryPauseRequest, x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            job=runtime.updates_job
+            if (not job or job['id']!=body.job_id or job['mode']!='check'
+                    or job['status']!='running' or runtime.query_control is None):
+                raise HTTPException(status_code=409, detail='There is no active query to pause or resume.')
+            job['paused']=body.paused
+            if body.paused:
+                runtime.query_control.pause()
+            else:
+                runtime.query_control.resume()
+            return {'job':dict(job)}
+
+    def check_progress(task, current, total, name):
+        checkpoint()
+        with runtime.lock:
+            job=runtime.updates_job
+            for index,label in enumerate(job.get('stages', [])):
+                if task.lower().startswith(label.lower()):
+                    job['stage']=index+1
+                    break
+            job.update(task=task, current=current, total=total, name=name)
+
+    def finish_check(games, token, target, categories, api_key, steam_id, background, scan_mode="cached"):
+        try:
+            with controlled_queries(runtime.query_control if background else None):
+                checkpoint()
+                client=NotionClient(token)
+                pages=client.query_pages(target.data_source_id)
+                schema=client.retrieve_data_source(target.data_source_id)['properties'] if set(categories)&{'prices','achievements'} else None
+                plan=prepare_updates(games,pages,categories,api_key=api_key,steam_id=steam_id,
+                                     progress=check_progress if background else None,schema=schema,scan_mode=scan_mode)
+                checkpoint()
+            with runtime.lock:
+                runtime.updates_preview=plan
+                if background:
+                    runtime.updates_job.update(status='completed', task='Check completed', name='',
+                                               current=runtime.updates_job['total'], paused=False, stage=len(runtime.updates_job.get('stages', [])))
+            return public_updates(plan)
+        except Exception as error:
+            detail=str(error) if isinstance(error,ValueError) else 'Could not finish checking updates. Check your connection and try again.'
+            if background:
+                with runtime.lock:
+                    runtime.updates_job.update(status='failed', error=detail)
+            else:
+                raise HTTPException(status_code=400, detail=detail) from None
+        finally:
+            with runtime.lock:
+                runtime.manual_busy=False
+                runtime.query_control=None
+
     @app.post('/api/updates/check')
-    def check_updates(body: UpdateCheckRequest, x_session_token: str = Header(default='')):
+    def check_updates(body: UpdateCheckRequest, background: bool = False, x_session_token: str = Header(default='')):
         authorize(x_session_token)
         if not body.categories or set(body.categories)-CATEGORIES.keys():
             raise HTTPException(status_code=400, detail='Select at least one supported update type.')
@@ -239,39 +318,96 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
                 raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
             if not runtime.target or not runtime.notion_token:
                 raise HTTPException(status_code=409, detail='Connect Notion in Setup first.')
-            if set(body.categories)&{'games','activity'} and runtime.library is None:
-                raise HTTPException(status_code=409, detail='Connect Steam in Setup to check games and playtime.')
+            if set(body.categories)&{'games','activity','achievements'} and runtime.library is None:
+                raise HTTPException(status_code=409, detail='Connect Steam in Setup to check games, playtime and achievements.')
             runtime.manual_busy=True
             runtime.updates_preview=None
+            runtime.updates_retry=None
             token,target=runtime.notion_token,runtime.target
             games=runtime.library.games if runtime.library else []
+            api_key=runtime.steam_credentials.api_key if runtime.steam_credentials else ''
+            steam_id=runtime.library.steam_id if runtime.library else ''
+            if background:
+                runtime.query_control=QueryControl()
+                stages=['Reading Notion records']
+                if set(body.categories)&{'games','activity'}:
+                    stages.append('Checking games & details')
+                stages += ['Checking ' + CATEGORIES[key].lower() for key in ('artwork','tags','prices','achievements') if key in body.categories]
+                runtime.updates_job={'id':secrets.token_urlsafe(12),'mode':'check','status':'running',
+                                     'task':'Reading Notion records','current':0,'total':0,'name':'','error':'','paused':False,'stages':stages,'stage':1,'scan_mode':body.scan_mode,'categories':body.categories}
+        if background:
+            threading.Thread(target=finish_check,args=(games,token,target,body.categories,api_key,steam_id,True,body.scan_mode),daemon=True).start()
+            return {'job_id':runtime.updates_job['id']}
+        return finish_check(games,token,target,body.categories,api_key,steam_id,False,body.scan_mode)
+
+    def apply_progress(current, total, result, task):
+        with runtime.lock:
+            job=runtime.updates_job
+            job.update(current=current,total=total)
+            if task:
+                job['task']=task
+            if result:
+                if result['kind']=='schema_updated':
+                    job['schema_updated']=result['count']
+                    return
+                job['rows']=job.get('rows',[])+[result]
+                kind=result['kind']
+                if kind=='failed':
+                    job['failures']=job['failures']+[result]
+                else:
+                    job[kind]=job.get(kind,0)+1
+
+    def finish_apply(plan, token, target, background):
         try:
-            pages=NotionClient(token).query_pages(target.data_source_id)
-            runtime.updates_preview=prepare_updates(games,pages,body.categories)
-            return public_updates(runtime.updates_preview)
-        except Exception:
-            raise HTTPException(status_code=400, detail='Could not finish checking updates. Check your connection and try again.') from None
+            rows=apply_updates(plan,NotionClient(token),target,progress=apply_progress) if background else apply_updates(plan,NotionClient(token),target)
+            failed_keys={row.get('key') for row in rows if row['kind']=='failed'}
+            retry_plan={**plan,'operations':[op for op in plan['operations'] if op.get('key') in failed_keys]}
+            with runtime.lock:
+                runtime.updates_retry=retry_plan if retry_plan['operations'] else None
+                if background:
+                    runtime.updates_job.update(status='completed', task='Updates completed', rows=rows,
+                                               current=len(plan['operations']))
+            return {'rows':rows}
+        except Exception as error:
+            with runtime.lock:
+                completed=runtime.updates_job.get('rows',[]) if background else []
+                successful={row.get('key') for row in completed if row['kind']!='failed'}
+                runtime.updates_retry={**plan,'operations':[op for op in plan['operations'] if op.get('key') not in successful]}
+                if background:
+                    reported={row.get('key') for row in completed}
+                    remaining=[{'key':op.get('key'),'name':op.get('name','Unknown game'),'kind':'failed',
+                                'message':'Not applied. Retry this item.'} for op in plan['operations'] if op.get('key') not in reported]
+                    rows=completed+remaining
+                    runtime.updates_job.update(status='failed',current=len(plan['operations']),rows=rows,
+                        failures=[row for row in rows if row['kind']=='failed'],
+                        error=str(error) if isinstance(error,ValueError) else 'Could not complete updates. Retry the remaining items when your connection is ready.')
+            if not background:
+                raise HTTPException(status_code=400, detail='Could not complete updates. Retry failed items when your connection is ready.') from None
         finally:
-            runtime.manual_busy=False
+            with runtime.lock:
+                runtime.manual_busy=False
 
     @app.post('/api/updates/apply')
-    def confirm_updates(x_session_token: str = Header(default='')):
+    def confirm_updates(background: bool = False, retry: bool = False, x_session_token: str = Header(default='')):
         authorize(x_session_token)
         with runtime.lock:
             if runtime.manual_busy or (runtime.job and runtime.job.status=='running'):
                 raise HTTPException(status_code=409, detail='Wait for the current operation to finish.')
-            if runtime.updates_preview is None or not runtime.target or not runtime.notion_token:
+            plan=runtime.updates_retry if retry else runtime.updates_preview
+            if plan is None or not runtime.target or not runtime.notion_token:
                 raise HTTPException(status_code=409, detail='Run Check updates before confirming changes.')
-            plan=runtime.updates_preview
             runtime.updates_preview=None
+            runtime.updates_retry=None
             runtime.manual_busy=True
             token,target=runtime.notion_token,runtime.target
-        try:
-            return {'rows':apply_updates(plan,NotionClient(token),target)}
-        except Exception:
-            raise HTTPException(status_code=400, detail='Could not apply updates. Check again before retrying.') from None
-        finally:
-            runtime.manual_busy=False
+            if background:
+                runtime.updates_job={'id':secrets.token_urlsafe(12),'mode':'apply','status':'running',
+                    'task':'Preparing updates','current':0,'total':len(plan['operations']),
+                    'created':0,'updated':0,'skipped':0,'failures':[],'error':''}
+        if background:
+            threading.Thread(target=finish_apply,args=(plan,token,target,True),daemon=True).start()
+            return {'job_id':runtime.updates_job['id']}
+        return finish_apply(plan,token,target,False)
 
     @app.post("/api/preview")
     def preview(x_session_token: str = Header(default="")):
