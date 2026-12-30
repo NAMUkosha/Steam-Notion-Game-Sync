@@ -104,14 +104,7 @@ def prepare_updates(games, pages, categories, *, api_key='', steam_id='', progre
                     elif field=='last_played': props['最近游玩']={'date':{'start':value} if value else None}
                 if page or category!='games':
                     groups[category]['rows'].append({'name':name,'app_id':game.app_id,'kind':'update' if page else 'create','changes':changes,'message':''})
-    if 'activity' in selected:
-        returned = {game.app_id for game in games}
-        for app_id, records in indexed.items():
-            if app_id not in returned:
-                for page in records:
-                    groups['activity']['rows'].append({'name':plain_text(page.get('properties',{}).get('游戏名称',{}).get('title')),
-                        'app_id':app_id,'kind':'unverified','changes':[],
-                        'message':'Not returned by the owned-game API. Shared games may need a Family library import; existing times are kept.'})
+    # Shared games can be absent from GetOwnedGames. Leave their activity untouched.
     all_pages = pages + virtual
     all_by_page = {page['id']:page for page in all_pages}
     for category, checker in [('artwork',preview_artwork),('tags',preview_tags)]:

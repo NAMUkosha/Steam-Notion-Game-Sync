@@ -4,10 +4,10 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="session-token" content="{{ session_token }}">
   <title>Syncade — Steam to Notion</title>
-  <link rel="stylesheet" href="/static/app.css?v=36">
+  <link rel="stylesheet" href="/static/app.css?v=37">
 </head>
 <body>
-<header class="site-header"><div class="topbar"><div class="brand-group"><a class="brand" href="/">Syncade</a><nav class="brand-links" aria-label="Connected services and source code"><span class="tooltip-anchor"><a id="steam-profile-link" class="brand-link" href="https://steamcommunity.com/my/" target="_blank" rel="noopener noreferrer" aria-label="View Author's Steam profile" aria-describedby="tooltip-steam"><img src="/static/brands/steam.svg" width="24" height="24" alt="Steam"></a><span class="tooltip" role="tooltip" id="tooltip-steam">View Author's Steam profile</span></span><span class="tooltip-anchor"><a id="notion-destination-link" class="brand-link" href="https://hissing-airship-78d.notion.site/Gaming-c20072b8461b42f1a5a2eb858a86ded3" target="_blank" rel="noopener noreferrer" aria-label="View Author's Notion library" aria-describedby="tooltip-notion"><img src="/static/brands/notion.svg" width="24" height="24" alt="Notion"></a><span class="tooltip" role="tooltip" id="tooltip-notion">View Author's Notion library</span></span><span class="tooltip-anchor"><a class="brand-link" href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync" target="_blank" rel="noopener noreferrer" aria-label="Open Syncade on GitHub" aria-describedby="tooltip-github"><img src="/static/brands/github.svg" width="24" height="24" alt="GitHub"></a><span class="tooltip tooltip-end" role="tooltip" id="tooltip-github">View the source repository</span></span></nav></div></div></header>
+<header class="site-header"><div class="topbar"><div class="brand-group"><a class="brand" href="/">Syncade</a><nav class="brand-links" aria-label="Connected services and source code"><span class="tooltip-anchor"><a id="steam-profile-link" class="brand-link" href="https://steamcommunity.com/my/" target="_blank" rel="noopener noreferrer" aria-label="View Steam profile" aria-describedby="tooltip-steam"><img src="/static/brands/steam.svg" width="24" height="24" alt="Steam"></a><span class="tooltip" role="tooltip" id="tooltip-steam">View Steam profile</span></span><span class="tooltip-anchor"><a id="notion-destination-link" class="brand-link" href="https://hissing-airship-78d.notion.site/Gaming-c20072b8461b42f1a5a2eb858a86ded3" target="_blank" rel="noopener noreferrer" aria-label="View Author's Notion library" aria-describedby="tooltip-notion"><img src="/static/brands/notion.svg" width="24" height="24" alt="Notion"></a><span class="tooltip" role="tooltip" id="tooltip-notion">View Author's Notion library</span></span><span class="tooltip-anchor"><a class="brand-link" href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync" target="_blank" rel="noopener noreferrer" aria-label="Open Syncade on GitHub" aria-describedby="tooltip-github"><img src="/static/brands/github.svg" width="24" height="24" alt="GitHub"></a><span class="tooltip tooltip-end" role="tooltip" id="tooltip-github">View the source repository</span></span></nav></div></div></header>
 <main>
   <p id="app-message" class="message" role="status"></p>
   <div class="workspace">
@@ -70,10 +70,18 @@
           <dd><svg id="notion-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg><span id="notion-status">Loading…</span></dd>
         </div>
       </dl>
+      <a id="open-library" class="hidden" target="_blank" rel="noopener noreferrer">Open in Notion <span aria-hidden="true">↗</span></a>
       <button type="button" id="open-setup" aria-haspopup="dialog" aria-label="Manage connections">Manage</button>
     </aside>
   </div>
-  <footer>Runs on this computer. Keep the launcher window open while syncing.</footer>
+  <footer>
+    <svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+      <path d="M8 10V7a5 5 0 0 1 10 0v3"/><rect x="4" y="9" width="18" height="13" rx="4" fill="#ffe0ef"/>
+      <path d="M9 14v1m8-1v1m-6 2q2 2 4 0"/>
+    </svg>
+    <span>Syncade runs locally. Your keys are saved on this computer.</span>
+    <span>Keep the launcher open while syncing.</span>
+  </footer>
 </main>
 <dialog id="tour-dialog" aria-label="Intro" autofocus>
   <div class="tour-header"><strong>Syncade</strong><button type="button" id="tour-skip" class="text-button" aria-label="Close" title="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
@@ -114,9 +122,12 @@
     <section class="setup-step hidden" id="setup-profile" aria-labelledby="profile-heading"><p class="step-label">Step 2 of 3</p><h3 id="profile-heading">Steam profile</h3><label for="steam-url">Profile URL</label><input id="steam-url" type="url" placeholder="https://steamcommunity.com/id/your-name"><p id="profile-memory" class="hint" role="status"></p><details><summary>Which link should I use?</summary><ol class="guide"><li>In Steam Community, open your own profile and copy its page URL. Use <code>https://steamcommunity.com/id/your-name</code> or <code>https://steamcommunity.com/profiles/your-17-digit-ID</code>.</li><li>Open Edit Profile → Privacy Settings. Set My profile and Game details to Public.</li><li>To import playtime, also turn off the option that keeps total playtime private.</li></ol></details></section>
     <section class="setup-step hidden" id="setup-notion" aria-labelledby="notion-heading"><p class="step-label">Step 3 of 3</p><h3 id="notion-heading">Notion connection</h3><label for="notion-token">Integration token</label><input id="notion-token" type="password" autocomplete="off" placeholder="ntn_…"><p id="token-memory" class="hint" role="status"></p>
       <details open><summary>Where do I find my Notion token?</summary><ol class="guide"><li>Open <a href="https://www.notion.so/my-integrations" target="_blank" rel="noopener noreferrer">Notion integrations</a> in your browser. Sign in with the same account and workspace you use for your game library.</li><li>Select your existing internal integration. Open Configuration and copy the API token, also called Internal Integration Secret. In some versions, you can copy it from Settings → Connections → the integration's ••• menu.</li><li>If you do not have one, create a new internal integration, name it Steam Sync and choose your workspace. Enable Read content, Insert content and Update content.</li><li>Paste the token above. It is not an OAuth client secret. If this tool already has a saved token, leave the field blank.</li></ol><p>If you cannot create an integration, ask your workspace owner. <a href="https://www.notion.com/help/create-integrations-with-the-notion-api" target="_blank" rel="noopener noreferrer">Notion's connection guide</a></p></details>
-      <fieldset><legend>Destination</legend><label class="radio-label"><input type="radio" name="mode" value="connect" checked> Use an existing database</label><label class="radio-label"><input type="radio" name="mode" value="create"> Create a database under a page</label></fieldset>
+      <fieldset><legend>Destination</legend>
+        <label class="radio-label"><input type="radio" name="mode" value="create" checked> Create a new library</label>
+        <label class="radio-label"><input type="radio" name="mode" value="connect"> Use an existing database</label>
+      </fieldset>
       <label for="notion-url" id="notion-url-label">Database URL</label><input id="notion-url" type="url" placeholder="https://www.notion.so/…"><p id="source-memory" class="hint"></p>
-      <details><summary>Choose a page and grant access</summary><ol class="guide"><li><b>Existing database:</b> open the database itself as a full page and copy its link, rather than a page that only contains a linked view.</li><li><b>New database:</b> create or open a parent page in Notion and copy that page's link. Saving Setup will create a database underneath it.</li><li>On that database or parent page, open ••• → Connections (or Add connections), select the integration you created and confirm access. A token alone does not grant access to the page.</li><li>Paste the link above. If a saved data source is detected, you can leave the URL blank to keep it.</li></ol><p>If Notion returns 404 or access denied, check the workspace and page connection first.</p></details>
+      <details><summary>Choose a page and grant access</summary><ol class="guide"><li><b>Existing database:</b> open the database itself as a full page and copy its link, rather than a page that only contains a linked view.</li><li><b>New database:</b> create or open a parent page in Notion and copy that page's link. Choose Create &amp; save to add an empty game library under that page.</li><li>On that database or parent page, open ••• → Connections (or Add connections), select the integration you created and confirm access. A token alone does not grant access to the page.</li><li>Paste the link above. If a saved data source is detected, you can leave the URL blank to keep it.</li></ol><p>If Notion returns 404 or access denied, check the workspace and page connection first.</p></details>
       <p class="hint privacy">Keys are saved unencrypted in a private local configuration file. Do not share that file.</p>
     </section>
     <p id="setup-message" class="message" role="status"></p>
@@ -124,5 +135,5 @@
   </form>
 </dialog>
 <script src="/static/confetti.browser.min.js?v=1.9.3"></script>
-<script src="/static/app.js?v=36"></script>
+<script src="/static/app.js?v=38"></script>
 </body></html>

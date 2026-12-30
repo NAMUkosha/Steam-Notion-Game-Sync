@@ -128,6 +128,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
             "configured": bool(data.get("steam_key") and data.get("steam_url") and data.get("notion_token") and (data.get("notion_url") or data.get("data_source_id"))),
             "steam_url": data.get("steam_url", ""),
             "notion_url": data.get("notion_url", ""),
+            "notion_title": data.get("notion_title", ""),
+            "game_count": data.get("game_count"),
             "has_steam_key": bool(data.get("steam_key")),
             "has_notion_token": bool(data.get("notion_token")),
             "has_data_source": bool(data.get("data_source_id")),
@@ -146,6 +148,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
             "notion_token": runtime.notion_token,
             "notion_url": "https://www.notion.so/" + runtime.target.database_id.replace("-", ""),
             "data_source_id": runtime.target.data_source_id,
+            "notion_title": runtime.target.title,
+            "game_count": len(runtime.library.games) if runtime.library else None,
         }
         if not runtime.target.database_id:
             data["notion_url"] = ""
@@ -180,7 +184,8 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
         runtime.updates_preview = None
         runtime.updates_retry = None
         runtime.updates_job = None
-        return {"title": target.title, "game_count": len(library.games) if library else 0}
+        return {"title": target.title, "database_id": target.database_id,
+                "game_count": len(library.games) if library else None}
 
     def saved_target(data):
         if data.get("notion_url"):

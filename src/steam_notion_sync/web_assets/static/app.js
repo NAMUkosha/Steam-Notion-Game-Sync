@@ -137,10 +137,36 @@ $('setup-back').onclick = () => { step--; message('setup-message'); renderStep()
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
 function destination() {
   $('notion-url-label').textContent = mode() === 'create' ? 'Parent page URL' : 'Database URL';
-  $('source-memory').textContent = mode() === 'create' ? 'Creates a new database when you save.' : settings.has_data_source && !$('notion-url').value ? 'Your saved Notion data source will be reused. Leave this blank to keep it.' : '';
+  $('source-memory').textContent = mode() === 'create' ? 'Share a Notion page with your integration, then paste its link here. Create & save adds an empty library to that page.' : settings.has_data_source && !$('notion-url').value ? 'Your saved Notion data source will be reused. Leave this blank to keep it.' : '';
   $('setup-next').textContent = step === 2 ? (mode() === 'create' ? 'Create & save' : 'Save setup') : 'Continue';
 }
 for (const radio of document.querySelectorAll('input[name="mode"]')) radio.onchange = () => { destination(); refreshSetupStatus(); };
+function renderConnections() {
+  const count = settings.game_count;
+  const steam = Number.isInteger(count) ? count.toLocaleString() + (count === 1 ? ' game' : ' games') : 'Saved';
+  $('steam-status').textContent = settings.steam_ready ? steam : 'Not set up';
+  const title = settings.notion_title || 'Saved';
+  $('notion-status').textContent = settings.notion_ready ? title : 'Not set up';
+  $('notion-status').title = $('notion-status').textContent;
+  const link = $('open-library');
+  link.classList.add('hidden');
+  if (!settings.notion_ready || !settings.notion_url) return;
+  try {
+    const url = new URL(settings.notion_url);
+    if (!['https://www.notion.so','https://notion.so','https://app.notion.com'].includes(url.origin)) return;
+    const id = url.pathname.replaceAll('-', '').match(/([a-f0-9]{32})[/]?$/i);
+    if (!id) return;
+    link.href = 'https://www.notion.so/' + id[1];
+    link.classList.remove('hidden');
+  } catch (_) { /* A saved data source may have no usable database URL. */ }
+}
+async function connectSaved(useSteam) {
+  const result = await post(useSteam ? '/api/settings/connect' : '/api/settings/connect?steam=false');
+  if (useSteam && Number.isInteger(result.game_count)) settings.game_count = result.game_count;
+  if (result.title) settings.notion_title = result.title;
+  if (result.database_id) settings.notion_url = 'https://www.notion.so/' + result.database_id.replaceAll('-', '');
+  renderConnections();
+}
 async function readSettings(fill = true) {
   settings = await api('/api/settings');
   $('sync-panel').inert = !settings.configured;
@@ -152,11 +178,11 @@ async function readSettings(fill = true) {
     $('token-memory').textContent = settings.has_notion_token ? 'Saved on this computer. Leave blank to keep it.' : '';
     $('steam-key').placeholder = settings.has_steam_key ? 'Saved API key' : 'Enter your Steam Web API key';
     $('notion-token').placeholder = settings.has_notion_token ? 'Saved integration token' : 'ntn_…';
-    document.querySelector('input[name="mode"][value="connect"]').checked = true;
+    const initialMode = settings.notion_ready || settings.has_data_source || settings.notion_url ? 'connect' : 'create';
+    for (const radio of document.querySelectorAll('input[name="mode"]')) radio.checked = radio.value === initialMode;
     destination();
   }
-  $('steam-status').textContent = settings.steam_ready ? 'Saved' : 'Not set up';
-  $('notion-status').textContent = settings.notion_ready ? 'Saved' : 'Not set up';
+  renderConnections();
   const profileLink = $('steam-profile-link');
   profileLink.href = 'https://steamcommunity.com/my/';
   try {
@@ -179,8 +205,9 @@ $('setup-form').onsubmit = async event => {
   try {
     if (step === 1) {
       if (!$('steam-url').value.trim()) throw new Error('Enter your Steam profile URL.');
-      await post('/api/steam/validate',{api_key:$('steam-key').value,profile_url:$('steam-url').value});
+      const verified = await post('/api/steam/validate',{api_key:$('steam-key').value,profile_url:$('steam-url').value});
       steamVerified = true; step = 2;
+      if (Number.isInteger(verified.game_count)) message('setup-message', 'Steam connected · ' + verified.game_count + (verified.game_count === 1 ? ' game' : ' games'));
     } else {
       if (!steamVerified) throw new Error('Go back and verify your Steam profile first.');
       if (!$('notion-token').value.trim() && !settings.has_notion_token) throw new Error('Enter your Notion integration token.');
@@ -189,12 +216,14 @@ $('setup-form').onsubmit = async event => {
       // Switch to the returned database before saving so retries never create another one.
       if (result.database_id) $('notion-url').value = `https://www.notion.so/${result.database_id.replaceAll('-','')}`;
       document.querySelector('input[name="mode"][value="connect"]').checked = true;
+      const firstSetup = !settings.configured;
       await post('/api/settings/save');
       $('steam-key').value = ''; $('notion-token').value = '';
       await readSettings();
       clearConfirmations();
       step = 0; steamVerified = false;
-      closeSetup(); message('app-message','Connections saved on this computer.');
+      closeSetup();
+      message('app-message', firstSetup ? 'Connected! Choose Start check to preview changes, then Apply updates to save them in Notion.' : 'Connections saved on this computer.');
     }
   } catch (error) { message('setup-message',error.message,true); }
   finally { working = false; renderStep(dialog.open); }
@@ -301,7 +330,7 @@ function renderManual(rows) {
 $('manual-ids').oninput=()=>{$('manual-apply').classList.add('hidden');$('manual-rows').replaceChildren();message('manual-message');resetWorkflow('manual');controls();};
 $('manual-preview').onclick=async()=>{
   clearConfirmations();$('manual-rows').replaceChildren();workflow('manual',0);working=true;controls();$('manual-apply').classList.add('hidden');message('manual-message');
-  try { await post('/api/settings/connect?steam=false');const data=await post('/api/manual/preview',{app_ids:$('manual-ids').value});renderManual(data.rows);workflow('manual',data.rows.some(row=>row.kind!=='unchanged')?1:0,data.rows.some(row=>row.kind!=='unchanged')?'running':'skipped');message('manual-message');if(data.rows.length&&data.rows.every(r=>r.kind==='unchanged'))celebrateSuccess('manual-message','All up to date!');$('manual-apply').classList.toggle('hidden',!data.rows.some(row=>['create','update'].includes(row.kind))); }
+  try { await connectSaved(false);const data=await post('/api/manual/preview',{app_ids:$('manual-ids').value});renderManual(data.rows);workflow('manual',data.rows.some(row=>row.kind!=='unchanged')?1:0,data.rows.some(row=>row.kind!=='unchanged')?'running':'skipped');message('manual-message');if(data.rows.length&&data.rows.every(r=>r.kind==='unchanged'))celebrateSuccess('manual-message','All up to date!');$('manual-apply').classList.toggle('hidden',!data.rows.some(row=>['create','update'].includes(row.kind))); }
   catch(error){workflow('manual',getWorkflowPhase('manual'),'error');message('manual-message',error.message,true)}finally{working=false;controls();}
 };
 $('manual-apply').onclick=async()=>{
@@ -420,18 +449,24 @@ function showUpdatePreview(data, celebrate=false) {
   if(checkedTypes.length)for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=checkedTypes.includes(input.value);
   refreshCheckPreset();
   const groups=data.groups.map(group=>{
-    const rows=group.rows.filter(row=>row.kind!=='unavailable');
+    const rows=group.rows.filter(row=>row.kind!=='unavailable' && row.kind!=='unverified');
     return {...group,rows,attention:Math.max(0,(group.attention||0)-(group.rows.length-rows.length))};
   });
   const attention=groups.reduce((total,group)=>total+group.attention,0);
-  const blocked=groups.some(group=>group.rows.some(row=>row.kind==='blocked'||row.kind==='unverified'));
-  updateOverview({...data.overview,attention});renderUpdateGroups(groups,data.schema_changes||[]);updatePlanReady=data.has_changes;
+  const blocked=groups.some(group=>group.rows.some(row=>row.kind==='blocked'));
+  updateOverview({...data.overview,attention});renderUpdateGroups(groups.filter(group=>group.rows.length || group.status==='error' || group.attention),data.schema_changes||[]);updatePlanReady=data.has_changes;
   $('apply-updates').classList.toggle('hidden',!updatePlanReady);
   const issues=Boolean(data.overview.incomplete||groups.some(group=>group.status==='error'||group.attention));
   workflow('library',data.has_changes||blocked?1:0,data.has_changes||blocked?'running':'skipped');
   $('update-progress').classList.add('hidden');
   message('updates-message',issues?'Some Steam data could not be checked.':'');
-  if(!data.has_changes&&!issues){$('update-groups').replaceChildren();celebrateSuccess('updates-message','Everything is up to date!','',celebrate);}
+  if (!issues && data.overview.create === 0) {
+    if (!data.has_changes) {
+      celebrateSuccess('updates-message','Everything is up to date!','',celebrate);
+    } else if (checkedTypes.includes('games')) {
+      celebrateSuccess('updates-message','Your game list is up to date!','Review optional updates below.',false);
+    }
+  }
 }
 function resetCancelledCheck() {
   cancelRequested=null;queryJob=null;updatePlanReady=false;
@@ -530,6 +565,7 @@ async function watchUpdates(initial=null, celebrate=false) {
 $('check-updates').onclick=async()=>{
   const categories=selectedCategories();if(!categories.length)return;
   workflow('library',0);$('category-picker').open=false;working=true;controls();clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
+  message('app-message');
   $('check-updates').textContent='Checking…';
   $('update-progress').classList.remove('hidden');
   $('update-task').textContent='Connecting…';$('update-detail').classList.add('hidden');$('pause-query').classList.add('hidden');$('cancel-query').classList.add('hidden');$('pause-query-note').classList.add('hidden');$('update-bar').removeAttribute('value');
@@ -537,7 +573,7 @@ $('check-updates').onclick=async()=>{
   message('updates-message');
   try {
     const useSteam=categories.some(key=>['games','activity','achievements'].includes(key))||(categories.includes('artwork')&&settings.steam_ready);
-    await post(useSteam?'/api/settings/connect':'/api/settings/connect?steam=false');
+    await connectSaved(useSteam);
     const data=await post('/api/updates/check?background=true',{categories,scan_mode:checkScanMode});
     if(data.job_id)await watchUpdates(null,true);else showUpdatePreview(data,true);
   }catch(error){$('update-progress').classList.add('hidden');workflow('library',0,'error');message('updates-message',error.message,true)}finally{working=false;$('check-updates').textContent=workflowPhases.library===1?'Check again':'Start check';controls();}
@@ -583,7 +619,7 @@ $('family-preview').onclick=async()=>{
   workflow('family',0);working=true;controls();clearConfirmations();message('family-message');
   $('family-rows').replaceChildren();
   try{
-    await post('/api/settings/connect');
+    await connectSaved(true);
     const response=await fetch('/api/family/preview',{method:'POST',headers:{'X-Session-Token':token,'Content-Type':'application/octet-stream'},body:file});
     const data=await response.json();
     if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Could not read this export.');

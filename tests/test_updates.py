@@ -37,6 +37,15 @@ class UnifiedUpdateTests(unittest.TestCase):
         self.assertEqual(public_updates(plan)['groups'][0]['count'], 1)
         self.assertNotIn('operations', public_updates(plan))
 
+    def test_activity_skips_games_absent_from_owned_library(self):
+        self.page['properties']['游戏时长(h)']['number'] = 42
+        plan = prepare_updates([], [self.page], ['activity'])
+        preview = public_updates(plan)
+        self.assertFalse(preview['has_changes'])
+        self.assertEqual(preview['overview']['attention'], 0)
+        self.assertEqual(preview['groups'][0]['rows'], [])
+        self.assertEqual(plan['operations'], [])
+
     def test_unchecked_games_does_not_create_new_games(self):
         plan = prepare_updates([self.game], [], ['activity'])
         self.assertEqual(plan['operations'], [])

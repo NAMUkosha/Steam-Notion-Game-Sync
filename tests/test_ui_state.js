@@ -531,3 +531,45 @@ test('Manage stays available and sync unlocks only after both connections are sa
   manage.onclick();
   assert.equal(get('setup-key').classList.contains('hidden'),false);
 });
+
+test('Connections links only to the saved Notion database and preserves existing setup', async()=>{
+  const {get,radios}=await boot({game_count:1,notion_title:'My games'});
+  assert.equal(radios.find(r=>r.checked).value,'connect');
+  assert.equal(get('steam-status').textContent,'1 game');
+  assert.equal(get('notion-status').textContent,'My games');
+  assert.equal(get('open-library').classList.contains('hidden'),false);
+  assert.equal(get('open-library').href,'https://www.notion.so/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  const invalid=await boot({notion_url:'https://www.notion.so.example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'});
+  assert.equal(invalid.get('open-library').classList.contains('hidden'),true);
+});
+
+test('only new libraries default to create, including when an old setup has just a source ID', async()=>{
+  const fresh=await boot({configured:false,notion_ready:false,has_data_source:false,notion_url:''});
+  assert.equal(fresh.radios.find(r=>r.checked).value,'create');
+  assert.equal(fresh.get('open-library').classList.contains('hidden'),true);
+  const old=await boot({notion_url:'',has_data_source:true});
+  assert.equal(old.radios.find(r=>r.checked).value,'connect');
+});
+
+test('unverified icons and unmatched rows skip review without hiding real changes',async()=>{
+  const artwork={key:'artwork',label:'Artwork & icons',status:'ready',count:0,attention:2,
+    rows:[{name:'Spacewar',kind:'unverified'},{name:'',kind:'unverified'}]};
+  const {get}=await boot({},{
+    '/api/settings/connect':()=>({}),
+    '/api/updates/check?background=true':()=>({overview:{create:0,update:0,attention:2},groups:[artwork],has_changes:false}),
+  });
+  await get('check-updates').onclick();
+  assert.equal(get('updates-message').textContent,'Everything is up to date!');
+  assert.equal(get('update-groups').children.length,0);
+  assert.equal(get('check-overview').classList.contains('hidden'),true);
+  assert.equal(get('apply-updates').classList.contains('hidden'),true);
+  const mixed=await boot({},{
+    '/api/settings/connect':()=>({}),
+    '/api/updates/check?background=true':()=>({overview:{create:0,update:1,attention:2},has_changes:true,
+      groups:[artwork,{key:'games',status:'ready',label:'Games & details',count:1,rows:[{name:'Game',kind:'update'}]}]}),
+  });
+  await mixed.get('check-updates').onclick();
+  assert.match(mixed.get('updates-message').textContent,/game list is up to date/);
+  assert.equal(mixed.get('update-groups').children.length,1);
+  assert.equal(mixed.get('apply-updates').classList.contains('hidden'),false);
+});

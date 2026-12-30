@@ -252,3 +252,12 @@ main>footer{margin-top:40px}
 /* Check totals sit together in a quiet secondary container. */
 .notebook #check-overview{border:1px solid #ccc;padding:16px 20px;box-shadow:none}
 .notebook #check-overview .overview-table td{padding-bottom:0}
+
+.connections dd{min-width:0}
+.connections dt,.connections .status-check{flex-shrink:0}
+.connections dd span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#open-library{display:flex;align-items:center;justify-content:center;gap:6px;margin:-6px 0 16px;color:inherit;font-size:14px;font-weight:650;text-underline-offset:4px}
+#open-library.hidden{display:none}
+#open-library:hover{text-decoration-thickness:2px}
+main>footer{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 6px;line-height:1.5;text-align:center}
+@media(max-width:620px){main>footer{flex-direction:column}}
