@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 from .notion import plain_text
+from .query_control import QueryCancelled
 from .settings import save_settings
 from .store import SteamStoreClient
 
@@ -52,6 +53,8 @@ def preview_tags(pages, games, progress=None):
                     row.update(kind='fill', tags=tags[:6])
                 else:
                     row['message'] = 'Steam returned no tags. The game may be unavailable or region-restricted. Retry later.'
+            except QueryCancelled:
+                raise
             except Exception:
                 row['message'] = 'Could not read Steam tags. No change is planned; retry later.'
         rows.append(row)
@@ -78,6 +81,8 @@ def apply_tags(rows, client):
                 client.update_game_tags(row['page_id'], row['tags'])
                 result['kind'] = 'filled'
                 time.sleep(.36)
+        except QueryCancelled:
+            raise
         except Exception:
             result['message'] = 'Could not update tags. Preview again before retrying.'
         results.append(result)

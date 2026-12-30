@@ -5,7 +5,7 @@ from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
-from .query_control import checkpoint
+from .query_control import checkpoint, query_wait
 
 
 def retry_delay(headers, attempt):
@@ -30,10 +30,10 @@ def read_json(url, *, timeout=20, unavailable=()):
                 return None
             if error.code not in (429, 500, 502, 503, 504) or attempt == 3:
                 raise RuntimeError(f'Steam returned HTTP {error.code}. Try again later.') from None
-            time.sleep(retry_delay(error.headers, attempt))
+            query_wait(retry_delay(error.headers, attempt))
         except (URLError, TimeoutError, ConnectionError, OSError):
             if attempt == 3:
                 raise RuntimeError('Steam request timed out or could not connect. Try again later.') from None
-            time.sleep(2 ** attempt)
+            query_wait(2 ** attempt)
         except (ValueError, UnicodeError):
             raise RuntimeError('Steam returned an invalid response. Try again later.') from None

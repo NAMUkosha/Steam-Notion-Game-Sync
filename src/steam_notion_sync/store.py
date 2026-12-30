@@ -8,7 +8,7 @@ from http.cookiejar import CookieJar
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 from .http import retry_delay
-from .query_control import checkpoint
+from .query_control import checkpoint, query_wait
 
 
 class SteamStoreError(RuntimeError):
@@ -49,13 +49,13 @@ class SteamStoreClient:
                     raise SteamStoreError(
                         f"Steam Store returned HTTP {error.code} for app {app_id}."
                     ) from error
-                time.sleep(retry_delay(error.headers, attempt))
+                query_wait(retry_delay(error.headers, attempt))
             except (URLError, TimeoutError) as error:
                 if attempt == 2:
                     raise SteamStoreError(
                         f"Could not read Steam Store app {app_id}: {error}"
                     ) from error
-                time.sleep(attempt + 1)
+                query_wait(attempt + 1)
         else:
             return []
 

@@ -1,9 +1,28 @@
 # Syncade
 
-Synchronize a public Steam library into a structured Notion game database from
-a private local web app.
+Bring your Steam games into Notion from a local web app. Syncade updates game data while keeping your ratings, reviews, purchase prices, and personal progress intact.
 
-The project imports stable Steam metadata, keeps playtime current, adds Steam artwork, and optionally collects localized popular store tags. It is designed around a strict ownership rule: the sync updates machine-owned fields while leaving ratings, reviews, purchase prices, and personal progress untouched.
+### Your Steam library, anywhere.
+
+Sync your Steam games to Notion on your computer, then browse your collection on your phone.
+
+<img src="src/steam_notion_sync/web_assets/static/tour-library.png" width="580" alt="A Notion gaming calendar and the same games on a phone">
+
+### See what changed.
+
+Check for new achievements and playtime, review the changes, then update Notion in one click.
+
+<img src="src/steam_notion_sync/web_assets/static/tour-updates.png" width="580" alt="Syncade review showing Cairn playtime increasing from 13.7 to 14.9 hours">
+
+### Make it yours.
+
+Build your own Notion dashboard with game covers, ratings and personal notes.
+
+<img src="src/steam_notion_sync/web_assets/static/tour-dashboard.png" width="580" alt="The author's Notion gallery with game covers, tags and reviews">
+
+[Explore the author's Notion library ↗](https://hissing-airship-78d.notion.site/Gaming-c20072b8461b42f1a5a2eb858a86ded3)
+
+Open **Intro** in the app to revisit these examples, or go straight to [Quick start](#quick-start).
 
 > **Project status:** functional early release. Test with a separate Notion page before pointing it at a personal database.
 
@@ -177,10 +196,10 @@ use synthetic exports; a real logged-in export still needs user verification.
 Keep the terminal open while using the page. To stop the server, press **Ctrl+C**
 in that terminal. Closing the browser tab alone does not stop it. Nothing is
 configured to run at login. Launching the script does not itself synchronize.
-Without saved connections, launch opens a three-step Setup dialog: API key,
+On first launch, a short introduction leads to three connection steps: API key,
 Steam profile, then Notion. Choose **Skip for now** to view Sync without connecting.
 Choose **Save setup** after verifying your connections; later launches open Sync
-directly. The **Setup** button reopens the dialog at any time.
+directly. Choose **Manage** under **Connections** to finish setup or edit saved connections. Sync controls become available once both connections are saved.
 
 If macOS blocks the script, review its contents before following your system's
 open/security prompt. If the file lost its executable permission, run

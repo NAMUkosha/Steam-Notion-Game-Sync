@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from .settings import save_settings
 from .notion import plain_text
 from .http import read_json
-from .query_control import checkpoint, bind_control, current_control
+from .query_control import QueryCancelled, checkpoint, bind_control, current_control
 
 CACHE_PATH = Path(__file__).resolve().parents[2] / ".artwork-cache.json"
 
@@ -58,6 +58,8 @@ def image_health(url):
             return 'ok' if response.headers.get('Content-Type', '').startswith('image/') else 'broken'
     except HTTPError as error:
         return 'broken' if error.code in (404, 410) else 'unknown'
+    except QueryCancelled:
+        raise
     except Exception:
         return 'unknown'
 
@@ -145,6 +147,8 @@ def preview_artwork(pages, games, progress=None, *, missing_only=False, force=Fa
                     if app_id not in resolved:
                         resolved[app_id] = resolve_artwork(app_id)
                     row['url'] = resolved[app_id]
+                except QueryCancelled:
+                    raise
                 except Exception:
                     fields[:] = [field for field in fields if field == 'icon']
                     row['message'] += ' Steam cover artwork could not be verified; it will stay unchanged.'
@@ -177,6 +181,8 @@ def apply_artwork(rows, client):
                     remember_artwork(row['app_id'], url)
             except OSError:
                 result['message'] = 'Repaired, but the local artwork cache could not be saved.'
+        except QueryCancelled:
+            raise
         except Exception:
             result['message'] = 'Repair failed. Check the connection and preview again.'
         results.append(result)

@@ -10,7 +10,7 @@ from .notion import plain_text
 from .service import game_changes
 from .metrics import MetricReader, ALIASES, normalize_values
 from .metric_schema import plan_schema, apply_schema
-from .query_control import checkpoint
+from .query_control import QueryCancelled, checkpoint
 
 CATEGORIES = {'games':'Games & details', 'activity':'Playtime & last played',
               'artwork':'Artwork & icons', 'tags':'Missing tags',
@@ -148,6 +148,8 @@ def prepare_updates(games, pages, categories, *, api_key='', steam_id='', progre
                             public['changes'].append({'field':field,'label':labels[field],'before':'Missing or unavailable','after':'Verified Steam image'})
                         if row.get('url'): op['artwork_url']=row['url']
                 groups[category]['rows'].append(public)
+        except QueryCancelled:
+            raise
         except Exception:
             operations = previous_operations
             groups[category]['rows'] = []
@@ -195,6 +197,8 @@ def prepare_updates(games, pages, categories, *, api_key='', steam_id='', progre
                                 op['body']['properties'][prop] = {'number':value}
                                 row['kind'] = 'update'
                                 row['changes'].append({'field':prop, 'label':prop, 'before':before, 'after':value})
+                except QueryCancelled:
+                    raise
                 except Exception:
                     row['message'] = 'Could not read Steam data after retries. Existing values are kept; check again later.'
             if row['kind'] != 'unchanged':
@@ -295,6 +299,8 @@ def apply_updates(plan, client, target, progress=None):
             if op.get('artwork_url') and (body.get('cover') or body.get('properties',{}).get('封面')):
                 try: remember_artwork(op['app_id'],op['artwork_url'])
                 except OSError: pass
+        except QueryCancelled:
+            raise
         except Exception:
             result['message']='Could not apply this item. Retry failed items when your connection is ready.'
         return result

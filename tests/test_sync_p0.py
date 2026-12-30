@@ -236,6 +236,42 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(self.state.updates_job['id'],job_id)
         self.assertFalse(self.state.updates_job['paused'])
 
+    @patch('steam_notion_sync.web.NotionClient')
+    @patch('steam_notion_sync.web.prepare_updates')
+    def test_cancel_paused_check_discards_plan_and_allows_another_check(self, prepare, client):
+        entered=threading.Event();release=threading.Event();advanced=threading.Event()
+        self.addCleanup(release.set)
+        plan={'operations':[],'groups':[],'overview':{'create':0,'update':0,'unchanged':2}}
+        def build(*args,progress,**kwargs):
+            progress('Checking missing tags',1,2,'First game')
+            entered.set();release.wait(2)
+            progress('Checking missing tags',2,2,'Second game')
+            advanced.set()
+            return plan
+        prepare.side_effect=build
+        started=self.client.post('/api/updates/check?background=true',headers=self.headers,json={'categories':['tags']})
+        job_id=started.json()['job_id']
+        self.assertTrue(entered.wait(1))
+        self.assertEqual(self.client.post('/api/updates/pause',headers=self.headers,json={'job_id':job_id,'paused':True}).status_code,200)
+        self.assertEqual(self.client.post('/api/updates/cancel',json={'job_id':job_id}).status_code,403)
+        self.assertEqual(self.client.post('/api/updates/cancel',headers=self.headers,json={'job_id':'wrong'}).status_code,409)
+        result=self.client.post('/api/updates/cancel',headers=self.headers,json={'job_id':job_id})
+        self.assertEqual(result.json()['job']['status'],'cancelling')
+        self.assertEqual(self.client.post('/api/updates/check?background=true',headers=self.headers,json={'categories':['tags']}).status_code,409)
+        release.set();self.wait()
+        self.assertFalse(advanced.is_set())
+        self.assertIsNone(self.state.query_control)
+        self.assertEqual(self.client.get('/api/updates/status',headers=self.headers).json(),{'job':None,'retry_available':False,'preview':None})
+        self.assertEqual(self.client.post('/api/updates/apply',headers=self.headers).status_code,409)
+        client.return_value._request.assert_not_called()
+        prepare.side_effect=None;prepare.return_value=plan
+        self.assertEqual(self.client.post('/api/updates/check?background=true',headers=self.headers,json={'categories':['tags']}).status_code,200)
+        self.wait();self.assertEqual(self.state.updates_job['status'],'completed')
+
+    def test_cancel_rejects_apply_job(self):
+        self.state.updates_job={'id':'apply','mode':'apply','status':'running'}
+        self.assertEqual(self.client.post('/api/updates/cancel',headers=self.headers,json={'job_id':'apply'}).status_code,409)
+
     def test_pause_requires_auth_and_rejects_wrong_finished_or_apply_jobs(self):
         from steam_notion_sync.query_control import QueryControl
         self.state.query_control=QueryControl()
@@ -292,6 +328,24 @@ class QueryControlTests(unittest.TestCase):
         self.assertEqual(open_url.call_count,1)
         control.resume();self.assertTrue(done.wait(1));thread.join(1)
         self.assertEqual(outcome,[{'ok':True}])
+
+    @patch('steam_notion_sync.http.urlopen')
+    def test_cancel_interrupts_rate_limit_backoff(self, open_url):
+        from steam_notion_sync.query_control import QueryControl, QueryCancelled, controlled_queries
+        control=QueryControl();entered=threading.Event();done=threading.Event();errors=[]
+        def response(*args,**kwargs):
+            entered.set()
+            raise HTTPError('synthetic',429,'',{'Retry-After':'120'},None)
+        open_url.side_effect=response
+        def worker():
+            try:
+                with controlled_queries(control):read_json('https://example.test')
+            except QueryCancelled as error:errors.append(error)
+            finally:done.set()
+        thread=threading.Thread(target=worker,daemon=True);thread.start()
+        self.assertTrue(entered.wait(1));control.cancel()
+        self.assertTrue(done.wait(1));thread.join(1)
+        self.assertEqual(len(errors),1);open_url.assert_called_once()
 
     @patch('steam_notion_sync.artwork.urlopen')
     def test_image_worker_honors_the_query_pause(self, open_url):

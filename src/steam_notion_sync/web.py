@@ -19,7 +19,7 @@ from .tags import preview_tags, apply_tags
 from .family import MAX_BYTES, export_bookmarklet, parse_export, build_family_preview, public_preview, apply_family
 from .updates import CATEGORIES, prepare_updates, public_updates, apply_updates
 from .notion import NotionClient, plain_text
-from .query_control import QueryControl, controlled_queries, checkpoint
+from .query_control import QueryCancelled, QueryControl, controlled_queries, checkpoint
 
 from .service import (
     NotionCredentials,
@@ -75,6 +75,10 @@ class ManualRequest(BaseModel):
 class UpdateCheckRequest(BaseModel):
     categories: list[str]
     scan_mode: Literal["quick", "full", "cached"] = "cached"
+
+
+class QueryCancelRequest(BaseModel):
+    job_id: str
 
 
 class QueryPauseRequest(BaseModel):
@@ -270,6 +274,24 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
                 runtime.query_control.resume()
             return {'job':dict(job)}
 
+    @app.post('/api/updates/cancel')
+    def cancel_query(body: QueryCancelRequest, x_session_token: str = Header(default='')):
+        authorize(x_session_token)
+        with runtime.lock:
+            job = runtime.updates_job
+            if not job or job['id'] != body.job_id or job['mode'] != 'check':
+                raise HTTPException(status_code=409, detail='There is no matching check to cancel.')
+            if job['status'] not in ('running', 'cancelling', 'completed', 'failed'):
+                raise HTTPException(status_code=409, detail='This check cannot be cancelled.')
+            runtime.updates_preview = None
+            runtime.updates_retry = None
+            if runtime.query_control is not None:
+                job.update(status='cancelling', paused=False, task='Cancelling check', name='')
+                runtime.query_control.cancel()
+                return {'job': dict(job)}
+            runtime.updates_job = None
+            return {'job': None}
+
     def check_progress(task, current, total, name):
         checkpoint()
         with runtime.lock:
@@ -281,8 +303,9 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
             job.update(task=task, current=current, total=total, name=name)
 
     def finish_check(games, token, target, categories, api_key, steam_id, background, scan_mode="cached"):
+        control = runtime.query_control if background else None
         try:
-            with controlled_queries(runtime.query_control if background else None):
+            with controlled_queries(control):
                 checkpoint()
                 client=NotionClient(token)
                 pages=client.query_pages(target.data_source_id)
@@ -291,20 +314,29 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
                                      progress=check_progress if background else None,schema=schema,scan_mode=scan_mode)
                 checkpoint()
             with runtime.lock:
+                if control is not None and control.cancelled.is_set():
+                    raise QueryCancelled()
                 runtime.updates_preview=plan
                 if background:
                     runtime.updates_job.update(status='completed', task='Check completed', name='',
                                                current=runtime.updates_job['total'], paused=False, stage=len(runtime.updates_job.get('stages', [])))
             return public_updates(plan)
+        except QueryCancelled:
+            return None
         except Exception as error:
             detail=str(error) if isinstance(error,ValueError) else 'Could not finish checking updates. Check your connection and try again.'
             if background:
                 with runtime.lock:
-                    runtime.updates_job.update(status='failed', error=detail)
+                    if not (control is not None and control.cancelled.is_set()):
+                        runtime.updates_job.update(status='failed', error=detail)
             else:
                 raise HTTPException(status_code=400, detail=detail) from None
         finally:
             with runtime.lock:
+                if control is not None and control.cancelled.is_set():
+                    runtime.updates_job=None
+                    runtime.updates_preview=None
+                    runtime.updates_retry=None
                 runtime.manual_busy=False
                 runtime.query_control=None
 
@@ -336,8 +368,9 @@ def create_app(state: AppState | None = None, *, settings_path: Path = DEFAULT_P
                 runtime.updates_job={'id':secrets.token_urlsafe(12),'mode':'check','status':'running',
                                      'task':'Reading Notion records','current':0,'total':0,'name':'','error':'','paused':False,'stages':stages,'stage':1,'scan_mode':body.scan_mode,'categories':body.categories}
         if background:
+            job_id=runtime.updates_job['id']
             threading.Thread(target=finish_check,args=(games,token,target,body.categories,api_key,steam_id,True,body.scan_mode),daemon=True).start()
-            return {'job_id':runtime.updates_job['id']}
+            return {'job_id':job_id}
         return finish_check(games,token,target,body.categories,api_key,steam_id,False,body.scan_mode)
 
     def apply_progress(current, total, result, task):

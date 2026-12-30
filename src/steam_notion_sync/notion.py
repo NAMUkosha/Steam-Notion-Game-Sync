@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from .models import SteamGame
 from .http import retry_delay
-from .query_control import checkpoint
+from .query_control import checkpoint, query_wait
 
 
 # Keep this in the same order as the current "Steam 游戏库" data source.  Notion
@@ -61,7 +61,7 @@ class RequestPacer:
         with self.lock:
             delay = self.next_start - time.monotonic()
             if delay > 0:
-                time.sleep(delay)
+                query_wait(delay)
             self.next_start = time.monotonic() + self.interval
 
     def defer(self, seconds):
@@ -95,6 +95,7 @@ class NotionClient:
         for attempt in range(4):
             checkpoint()
             self._pacer.wait()
+            checkpoint()
             try:
                 with urlopen(request, timeout=self.timeout_seconds) as response:
                     return json.load(response)
@@ -103,7 +104,7 @@ class NotionClient:
                     self._pacer.defer(retry_delay(error.headers, attempt))
                 if error.code in (429, 529, 500, 502, 503, 504) and attempt < 3 and (method != 'POST' or path != '/pages' or error.code in (429,529)):
                     if error.code not in (429,529):
-                        time.sleep(retry_delay(error.headers, attempt))
+                        query_wait(retry_delay(error.headers, attempt))
                     continue
                 try:
                     details = json.loads(error.read().decode("utf-8")).get("message", "")

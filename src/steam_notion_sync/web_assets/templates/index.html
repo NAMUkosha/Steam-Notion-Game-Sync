@@ -4,60 +4,105 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="session-token" content="{{ session_token }}">
   <title>Syncade — Steam to Notion</title>
-  <link rel="stylesheet" href="/static/app.css?v=20">
+  <link rel="stylesheet" href="/static/app.css?v=36">
 </head>
 <body>
-<header class="site-header"><div class="topbar"><div class="brand-group"><a class="brand" href="/">Syncade</a><nav class="brand-links" aria-label="Connected services and source code"><span class="tooltip-anchor"><a id="steam-profile-link" class="brand-link" href="https://steamcommunity.com/my/" target="_blank" rel="noopener noreferrer" aria-label="Open your Steam profile" aria-describedby="tooltip-steam"><img src="/static/brands/steam.svg" width="24" height="24" alt="Steam"></a><span class="tooltip" role="tooltip" id="tooltip-steam">View your Steam profile</span></span><span class="tooltip-anchor"><a id="notion-destination-link" class="brand-link" href="https://www.notion.so/" target="_blank" rel="noopener noreferrer" aria-label="Open Notion" aria-describedby="tooltip-notion"><img src="/static/brands/notion.svg" width="24" height="24" alt="Notion"></a><span class="tooltip" role="tooltip" id="tooltip-notion">Open Notion</span></span><span class="tooltip-anchor"><a class="brand-link" href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync" target="_blank" rel="noopener noreferrer" aria-label="Open Syncade on GitHub" aria-describedby="tooltip-github"><img src="/static/brands/github.svg" width="24" height="24" alt="GitHub"></a><span class="tooltip tooltip-end" role="tooltip" id="tooltip-github">View the source repository</span></span></nav></div><button id="open-setup" class="setup-button"><span class="status-slot"><svg id="setup-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span><span>Setup</span></button></div></header>
+<header class="site-header"><div class="topbar"><div class="brand-group"><a class="brand" href="/">Syncade</a><nav class="brand-links" aria-label="Connected services and source code"><span class="tooltip-anchor"><a id="steam-profile-link" class="brand-link" href="https://steamcommunity.com/my/" target="_blank" rel="noopener noreferrer" aria-label="View Author's Steam profile" aria-describedby="tooltip-steam"><img src="/static/brands/steam.svg" width="24" height="24" alt="Steam"></a><span class="tooltip" role="tooltip" id="tooltip-steam">View Author's Steam profile</span></span><span class="tooltip-anchor"><a id="notion-destination-link" class="brand-link" href="https://hissing-airship-78d.notion.site/Gaming-c20072b8461b42f1a5a2eb858a86ded3" target="_blank" rel="noopener noreferrer" aria-label="View Author's Notion library" aria-describedby="tooltip-notion"><img src="/static/brands/notion.svg" width="24" height="24" alt="Notion"></a><span class="tooltip" role="tooltip" id="tooltip-notion">View Author's Notion library</span></span><span class="tooltip-anchor"><a class="brand-link" href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync" target="_blank" rel="noopener noreferrer" aria-label="Open Syncade on GitHub" aria-describedby="tooltip-github"><img src="/static/brands/github.svg" width="24" height="24" alt="GitHub"></a><span class="tooltip tooltip-end" role="tooltip" id="tooltip-github">View the source repository</span></span></nav></div></div></header>
 <main>
-  <div class="page-heading"><h1>Sync your library</h1></div>
   <p id="app-message" class="message" role="status"></p>
   <div class="workspace">
-    <section class="panel sync-panel" aria-label="Sync tools">
-      <nav class="tabs" aria-label="Sync mode"><button id="tab-library" aria-pressed="true">Steam library</button><button id="tab-manual" aria-pressed="false">Add by AppID</button><button id="tab-family" aria-pressed="false">Family library</button></nav>
-      <div id="library-view">
-        <h2>Check updates</h2>
-        <div class="actions check-presets" role="group" aria-label="Check preset"><button id="preset-quick" aria-pressed="true">Quick check</button><button id="preset-full" aria-pressed="false">Full check</button><span id="preset-custom" class="hint hidden">Custom selection</span></div>
-        <p id="preset-description" class="hint">Update games, playtime and achievements; fill missing prices, tags and artwork. Existing images are not rechecked.</p>
-        <fieldset class="check-options"><legend>Check for</legend>
+    <div class="sync-column">
+      <button type="button" id="open-tour" aria-label="Intro" aria-haspopup="dialog" title="Intro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v5M12 7.5v.1"/></svg><span>Intro</span></button>
+    <section id="sync-panel" inert class="sync-panel notebook" aria-label="Sync tools">
+      <nav class="tabs" role="tablist" aria-label="Game source"><button id="tab-library" type="button" role="tab" aria-selected="true" aria-controls="library-view" tabindex="0"><svg class="folder-shape" aria-hidden="true" viewBox="0 0 200 48" preserveAspectRatio="none"><path class="tab-fill" d="M1 48V1H166L199 48V50H1Z"/><path class="tab-edge" d="M1 48V1H166L199 48" vector-effect="non-scaling-stroke"/></svg><span class="tab-label">Your Steam Library</span></button><button id="tab-family" type="button" role="tab" aria-selected="false" aria-controls="family-view" tabindex="-1"><svg class="folder-shape" aria-hidden="true" viewBox="0 0 200 48" preserveAspectRatio="none"><path class="tab-fill" d="M1 48V1H166L199 48V50H1Z"/><path class="tab-edge" d="M1 48V1H166L199 48" vector-effect="non-scaling-stroke"/></svg><span class="tab-label">Steam Family</span></button><button id="tab-manual" type="button" role="tab" aria-selected="false" aria-controls="manual-view" tabindex="-1"><svg class="folder-shape" aria-hidden="true" viewBox="0 0 200 48" preserveAspectRatio="none"><path class="tab-fill" d="M1 48V1H166L199 48V50H1Z"/><path class="tab-edge" d="M1 48V1H166L199 48" vector-effect="non-scaling-stroke"/></svg><span class="tab-label">Manual Add</span></button></nav>
+      <div id="library-view" role="tabpanel" aria-labelledby="tab-library"><div class="config-paper">
+        <fieldset class="check-mode"><legend>Check mode <span class="tooltip-anchor"><button type="button" class="help-button" aria-label="About check modes" aria-describedby="tooltip-check-mode">?</button><span class="tooltip" role="tooltip" id="tooltip-check-mode"><span class="mode-help"><strong>Quick · For everyday syncing</strong><small>Update activity and achievements, and fill missing data. Reuses cached results where possible.</small></span><span class="mode-help"><strong>Full · When data looks outdated or images are broken</strong><small>Fetch prices and achievements again, and verify existing image links. Takes longer.</small></span><small class="mode-help-scope">Both check only your selected data types.</small></span></span></legend>
+          <label class="radio-label"><input id="preset-quick" type="radio" name="check-mode" value="quick" checked> Quick</label>
+          <label class="radio-label"><input id="preset-full" type="radio" name="check-mode" value="full"> Full</label>
+        </fieldset>
+        <div class="data-picker"><span class="field-label">Data to check</span><div class="tag-picker"><div id="selected-tags" class="selected-tags" aria-label="Selected data types"></div>
+          <details id="category-picker"><summary>+ Add</summary><div class="category-menu"><div class="menu-actions"><button id="categories-all" type="button">Select all</button><button id="categories-clear" type="button">Clear all</button></div>
+          <fieldset class="check-options"><legend class="sr-only">Data types</legend>
           <label><input type="checkbox" name="update-category" id="check-games" value="games" checked> Games &amp; details</label>
           <label><input type="checkbox" name="update-category" id="check-activity" value="activity" checked> Playtime &amp; last played</label>
           <label><input type="checkbox" name="update-category" id="check-artwork" value="artwork" checked> Artwork &amp; icons</label>
           <label><input type="checkbox" name="update-category" id="check-tags" value="tags" checked> Missing tags</label>
           <label><input type="checkbox" name="update-category" id="check-prices" value="prices" checked> Retail prices</label>
           <label><input type="checkbox" name="update-category" id="check-achievements" value="achievements" checked> Achievements</label>
-        </fieldset>
-        <p class="hint">Only selected types will be updated. Retail prices use the China store list price (CNY). First checks may take several minutes; cached checks are faster.</p>
-        <div class="actions"><button id="check-updates">Check updates</button><button id="apply-updates" class="primary hidden">Apply updates</button><button id="retry-updates" class="hidden">Retry failed items</button></div>
+          </fieldset></div></details></div></div>
+        <div class="actions start-actions"><button id="check-updates" class="primary">Start check</button></div>
+        </div><section id="library-sheet" class="work-paper hidden" aria-label="Check and update workspace"><div class="notebook-binding" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div id="library-workflow" class="workflow hidden"></div>
+        <div class="actions review-actions"><button id="apply-updates" class="primary hidden">Apply updates</button><button id="retry-updates" class="hidden">Retry failed items</button></div>
         <p id="updates-message" class="message" role="status"></p>
-        <div class="table-wrap"><table class="overview-table"><caption>Latest check</caption><thead><tr><th scope="col">New games</th><th scope="col">Updates available</th><th scope="col">No updates needed</th></tr></thead><tbody><tr><td id="count-create">—</td><td id="count-update">—</td><td id="count-unchanged">—</td></tr></tbody></table></div>
+        <div id="check-overview" class="table-wrap hidden"><table class="overview-table"><thead><tr><th scope="col">New games</th><th scope="col">Games to update</th></tr></thead><tbody><tr><td id="count-create">—</td><td id="count-update">—</td></tr></tbody></table></div>
         <section id="update-progress" class="sync-progress hidden" aria-label="Sync progress" aria-live="polite">
-          <div class="progress-heading"><p id="update-task">Preparing updates</p><button id="pause-query" class="text-button hidden" aria-pressed="false">Pause query</button></div>
-          <p id="update-detail" class="hint hidden"></p>
-          <p id="pause-query-note" class="hint hidden">Paused. Requests already in progress may finish. Resume to continue from here.</p>
+          <div class="progress-heading"><div class="progress-titles"><p id="update-detail" class="hint hidden"></p><h3 id="update-task">Preparing updates</h3></div><div class="progress-actions"><button id="cancel-query" class="secondary-action hidden">Cancel</button><button id="pause-query" class="secondary-action hidden" aria-pressed="false">Pause</button></div></div>
+          <span id="pause-query-note" class="sr-only hidden" role="status">Paused</span>
           <progress id="update-bar" max="1" value="0" aria-label="Games processed"></progress>
           <div class="progress-counts"><span id="update-success">0 updated</span><span id="update-remaining">0 remaining</span><span id="update-failed">0 failed</span></div>
         </section>
-        <div id="update-groups" aria-label="Updates by type"></div>
+        <div id="update-groups" aria-label="Updates by type"></div></section>
       </div>
-      <div id="manual-view" class="hidden"><h2>Add games by AppID</h2><p class="muted">Add games or fill missing artwork, links and tags. Playtime stays unchanged.</p><label for="manual-ids">Steam AppIDs</label><textarea id="manual-ids" rows="4" placeholder="570, 730, 1245620" aria-describedby="manual-limit"></textarea><p class="hint" id="manual-limit">Up to 50 IDs, separated by commas, spaces or new lines.</p><div class="actions"><button id="manual-preview">Preview games</button><button id="manual-apply" class="hidden">Confirm changes</button></div><p id="manual-message" class="message" role="status"></p><div id="manual-rows"></div></div>
-      <div id="family-view" class="hidden">
-        <h2>Import family games</h2>
-        <ol class="guide family-guide"><li>Show your browser's bookmarks or favorites bar. Drag <a id="family-export-helper" href="{{ family_export_bookmarklet }}" draggable="true">Export Steam family</a> onto that bar. This is a one-time step.</li><li><a href="https://store.steampowered.com/account/familymanagement" target="_blank" rel="noopener noreferrer">Open Steam Families</a> and sign in with the account saved in Setup.</li><li>While on that Steam Store page, click your new <b>Export Steam family</b> bookmark. Wait for its result panel, then click <b>Save family-library.json</b>.</li><li>Return here, choose the saved file and preview your import.</li></ol>
+      <div id="manual-view" class="hidden" role="tabpanel" aria-labelledby="tab-manual"><div class="config-paper"><label for="manual-ids">Steam AppIDs</label><textarea id="manual-ids" rows="4" placeholder="570, 730, 1245620" aria-describedby="manual-limit"></textarea><p class="hint" id="manual-limit">Up to 50 IDs, separated by commas, spaces or new lines.</p><div class="actions"><button id="manual-preview" class="primary">Start check</button></div></div><section id="manual-sheet" class="work-paper hidden" aria-label="Check and update workspace"><div class="notebook-binding" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div id="manual-workflow" class="workflow hidden"></div><div class="actions review-actions"><button id="manual-apply" class="primary hidden">Apply updates</button></div><p id="manual-message" class="message" role="status"></p><div id="manual-rows"></div></section></div>
+      <div id="family-view" class="hidden" role="tabpanel" aria-labelledby="tab-family"><div class="config-paper">
+
+        <details class="family-instructions"><summary>How to get your Steam Family file</summary><ol class="guide family-guide"><li>Show your browser's bookmarks or favorites bar. Drag <a id="family-export-helper" href="{{ family_export_bookmarklet }}" draggable="true">Export Steam family</a> onto that bar. This is a one-time step.</li><li><a href="https://store.steampowered.com/account/familymanagement" target="_blank" rel="noopener noreferrer">Open Steam Families</a> and sign in with the account saved in Setup.</li><li>While on that Steam Store page, click your new <b>Export Steam family</b> bookmark. Wait for its result panel, then click <b>Save family-library.json</b>.</li><li>Return here, choose the saved file and preview your import.</li></ol></details><p id="family-help-message" class="message" role="status"></p>
         <label for="family-file">Steam family export</label><input type="file" id="family-file" aria-describedby="family-file-help">
-        <p class="hint" id="family-file-help">Original Steam download or family-library JSON, up to 10 MB. Read locally; the file is not saved by this tool.</p>
-        <p class="hint">Only games you have played or already added to Notion are included. Missing or older time data will not overwrite existing values. This unofficial Steam download may not include all playtime data.</p>
+        <p class="hint" id="family-file-help">JSON or Steam export · Up to 10 MB · Read locally</p>
+        <details class="family-extra"><summary>Import details & troubleshooting</summary>        <details><summary>Which games and data are imported?</summary><p>Only games you have played or already added to Notion are included. Missing or older time data will not overwrite existing values. Steam may not provide all playtime data.</p></details>
         <details><summary>How does the export helper work?</summary><p>The helper runs only on store.steampowered.com. It reads the library in your existing signed-in session and tries the personal playtime summary. It saves only game details and your own time data, not login credentials or other members' ownership information. Nothing is sent to this local tool until you select the saved file.</p><a href="/static/family-export.js" target="_blank" rel="noopener noreferrer">Read the helper source</a></details>
         <details><summary>No file or no export panel?</summary><p>Use the saved bookmark on an official Steam Store page, not on this local page or a blank API tab. Refresh Steam and sign in again if the panel reports an authorization error. Some browsers may block script bookmarks; browser and real-account compatibility is not guaranteed. If Steam cannot supply a personal summary, library export can still succeed with missing time fields.</p></details>
-        <div class="actions"><button id="family-preview">Preview import</button><button id="family-apply" class="hidden">Confirm family import</button></div>
-        <p id="family-message" class="message" role="status"></p><div id="family-rows"></div>
+</details>
+        <div class="actions"><button id="family-preview" class="primary">Start check</button></div></div><section id="family-sheet" class="work-paper hidden" aria-label="Check and update workspace"><div class="notebook-binding" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div id="family-workflow" class="workflow hidden"></div><div class="actions review-actions"><button id="family-apply" class="primary hidden">Apply updates</button></div>
+        <p id="family-message" class="message" role="status"></p><div id="family-rows"></div></section>
       </div>
     </section>
-    <aside class="panel connections"><h2>Connections</h2><dl><div><dt>Steam<span class="status-slot"><svg id="steam-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></dt><dd id="steam-status">Loading…</dd></div><div><dt>Notion<span class="status-slot"><svg id="notion-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></dt><dd id="notion-status">Loading…</dd></div></dl><p class="hint">Your ratings, reviews and progress are preserved.</p></aside>
+    </div>
+    <aside class="panel connections">
+      <h2>Connections</h2>
+      <dl>
+        <div>
+          <dt><img src="/static/brands/steam.svg" width="20" height="20" alt="">Steam</dt>
+          <dd><svg id="steam-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg><span id="steam-status">Loading…</span></dd>
+        </div>
+        <div>
+          <dt><img src="/static/brands/notion.svg" width="20" height="20" alt="">Notion</dt>
+          <dd><svg id="notion-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg><span id="notion-status">Loading…</span></dd>
+        </div>
+      </dl>
+      <button type="button" id="open-setup" aria-haspopup="dialog" aria-label="Manage connections">Manage</button>
+    </aside>
   </div>
   <footer>Runs on this computer. Keep the launcher window open while syncing.</footer>
 </main>
+<dialog id="tour-dialog" aria-label="Intro" autofocus>
+  <div class="tour-header"><strong>Syncade</strong><button type="button" id="tour-skip" class="text-button" aria-label="Close" title="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+  <div class="tour-slides" aria-live="polite" aria-atomic="true">
+    <div id="tour-slide-0" class="tour-slide" role="group" aria-label="1 of 3">
+      <img src="/static/tour-library.png" width="1440" height="760" alt="A Notion gaming calendar and the same games on a phone">
+      <h2>Your Steam library, anywhere.</h2>
+      <p>Sync your Steam games to Notion on your computer, then browse your collection on your phone.</p>
+    </div>
+    <div id="tour-slide-1" class="tour-slide" role="group" aria-label="2 of 3" hidden>
+      <img src="/static/tour-updates.png" width="1440" height="760" alt="Syncade review showing Cairn playtime increasing from 13.7 to 14.9 hours">
+      <h2>See what changed.</h2>
+      <p>Check for new achievements and playtime, review the changes, then update Notion in one click.</p>
+    </div>
+    <div id="tour-slide-2" class="tour-slide" role="group" aria-label="3 of 3" hidden>
+      <img src="/static/tour-dashboard.png" width="1440" height="760" alt="The author's Notion gallery with game covers, tags and reviews">
+      <h2>Make it yours.</h2>
+      <p>Build your own Notion dashboard with game covers, ratings and personal notes.</p>
+      <a class="tour-example" href="https://hissing-airship-78d.notion.site/Gaming-c20072b8461b42f1a5a2eb858a86ded3" target="_blank" rel="noopener noreferrer">Explore the author's Notion library <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+  <div class="tour-controls">
+    <button type="button" id="tour-back" class="text-button" aria-label="Back" title="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+    <div class="tour-dots" aria-hidden="true"><span id="tour-dot-0"></span><span id="tour-dot-1"></span><span id="tour-dot-2"></span></div>
+    <button type="button" id="tour-next" aria-label="Next" title="Next"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg><span id="tour-finish" hidden></span></button>
+  </div>
+</dialog>
 <dialog id="setup-dialog" aria-labelledby="setup-title">
-  <div class="dialog-top"><h2 id="setup-title">Setup</h2><button id="close-setup" class="icon-button" aria-label="Close setup">×</button></div>
+  <div class="dialog-top"><h2 id="setup-title">Manage connections</h2><button id="close-setup" class="icon-button" aria-label="Close connections">×</button></div>
   <ol class="steps" aria-label="Setup progress"><li data-step="0"><span>API key</span><span class="status-slot"><svg id="step-0-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></li><li data-step="1"><span>Steam profile</span><span class="status-slot"><svg id="step-1-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></li><li data-step="2"><span>Notion</span><span class="status-slot"><svg id="step-2-saved-icon" class="status-check hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 2.5 2.5L16 9"></path></svg></span></li></ol>
   <progress id="setup-progress" max="3" value="1" aria-label="Setup progress"></progress>
   <form id="setup-form" novalidate>
@@ -78,5 +123,6 @@
     <div class="dialog-actions"><button id="skip-setup" type="button" class="text-button">Skip for now</button><div class="actions"><button id="setup-back" type="button">Back</button><button id="setup-next" type="submit">Continue</button></div></div>
   </form>
 </dialog>
-<script src="/static/app.js?v=20"></script>
+<script src="/static/confetti.browser.min.js?v=1.9.3"></script>
+<script src="/static/app.js?v=36"></script>
 </body></html>

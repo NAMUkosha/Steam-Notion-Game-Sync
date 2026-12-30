@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="session-token"]').content;
 const dialog = $('setup-dialog');
 let settings = {}, step = 0, working = false, polling = false, steamVerified = false, updatePlanReady = false;
-let queryJob = null, pausePending = false;
+let queryJob = null, pausePending = false, cancelRequested = null;
 let checkScanMode = 'quick';
 const steps = ['setup-key', 'setup-profile', 'setup-notion'];
 function refreshSetupStatus() {
@@ -12,20 +12,30 @@ function refreshSetupStatus() {
   const tokenSaved = Boolean(settings.has_notion_token && !$('notion-token').value.trim());
   const notionSaved = Boolean(settings.notion_ready && tokenSaved && mode() === 'connect' && $('notion-url').value === settings.notion_url);
   const completed = [keySaved || steamVerified, profileSaved || steamVerified, notionSaved];
-  ['setup-saved-icon','steam-saved-icon','notion-saved-icon'].forEach((id,i) => {
-    $(id).classList.toggle('hidden', ![settings.configured, settings.steam_ready, settings.notion_ready][i]);
+  ['steam-saved-icon','notion-saved-icon'].forEach((id,i) => {
+    $(id).classList.toggle('hidden', ![settings.steam_ready, settings.notion_ready][i]);
   });
   document.querySelectorAll('.steps li').forEach((el,i) => {
     $(`step-${i}-saved-icon`).classList.toggle('hidden', !completed[i]);
     el.setAttribute('data-complete', String(completed[i]));
     el.title = completed[i] ? (i < 2 && steamVerified ? 'Verified this session' : 'Saved on this computer') : 'Not set up or has unsaved changes';
   });
-  $('open-setup').setAttribute('aria-label', settings.configured ? 'Setup — saved on this computer' : 'Setup');
   $('key-memory').textContent = keySaved ? 'Saved on this computer. Leave blank to keep it.' : steamVerified ? 'Verified this session. Save Setup to keep it.' : $('steam-key').value.trim() ? 'Unsaved API key.' : '';
   $('profile-memory').textContent = steamVerified ? 'Verified this session.' : profileSaved ? 'Saved on this computer.' : $('steam-url').value.trim() ? 'Unsaved profile. Continue to verify it.' : '';
   $('token-memory').textContent = tokenSaved ? 'Saved on this computer. Leave blank to keep it.' : $('notion-token').value.trim() ? 'Unsaved integration token.' : '';
 }
-function message(id, text = '', error = false) { $(id).textContent = text; $(id).classList.toggle('error', error); }
+function message(id, text = '', error = false) {
+  if(error){const name={ 'updates-message':'library','manual-message':'manual','family-message':'family'}[id];if(name)$(`${name}-sheet`).classList.remove('hidden');}
+ $(id).classList.remove('success-message'); $(id).textContent = text; $(id).classList.toggle('error', error); }
+function celebrateSuccess(id, title, detail='', animate=true) {
+  message(id,title+(detail?'\n'+detail:''));$(id).classList.add('success-message');
+  const source={'updates-message':'library','manual-message':'manual','family-message':'family'}[id];
+  if(!animate||source!==activeTab||typeof globalThis.confetti!=='function')return;
+  const options={particleCount:44,spread:55,startVelocity:42,gravity:1.4,ticks:85,decay:0.9,
+    colors:['#f472b6','#38bdf8','#facc15','#a78bfa'],disableForReducedMotion:true,zIndex:60};
+  globalThis.confetti({...options,angle:60,origin:{x:0,y:0.65}});
+  globalThis.confetti({...options,angle:120,origin:{x:1,y:0.65}});
+}
 async function api(path, options = {}) {
   const response = await fetch(path, {...options, headers: {'Content-Type':'application/json', 'X-Session-Token':token}});
   const data = await response.json();
@@ -35,7 +45,7 @@ async function api(path, options = {}) {
 const post = (path, body) => api(path, {method:'POST', ...(body ? {body:JSON.stringify(body)} : {})});
 function controls() {
   for (const el of document.querySelectorAll('input,textarea,button')) {
-    if (['open-setup','close-setup','skip-setup','pause-query'].includes(el.id)) continue;
+    if (el.id.startsWith('tour-') || ['open-tour','open-setup','close-setup','skip-setup','pause-query','cancel-query','tab-library','tab-family','tab-manual'].includes(el.id)) continue;
     el.disabled = working || polling;
   }
   const selected = selectedCategories();
@@ -43,7 +53,7 @@ function controls() {
   $('check-updates').disabled ||= !settings.notion_ready || !selected.length || (needsSteam && !settings.steam_ready);
   $('apply-updates').disabled ||= !updatePlanReady;
   $('family-preview').disabled ||= !settings.configured || !$('family-file').files.length;
-  $('manual-preview').disabled ||= !settings.notion_ready;
+  $('manual-preview').disabled ||= !settings.notion_ready || !$('manual-ids').value.trim();
   $('setup-back').disabled ||= step === 0;
 }
 function renderStep(focus = true) {
@@ -57,9 +67,71 @@ function renderStep(focus = true) {
   controls();
   if (focus) $(steps[step]).querySelector('input').focus();
 }
-function openSetup() { if (!dialog.open) { dialog.showModal(); renderStep(); } }
+function openSetup() {
+  if (dialog.open) return;
+  dialog.showModal();
+  renderStep();
+}
 function closeSetup() { dialog.close(); $('open-setup').focus(); }
 $('open-setup').onclick = openSetup;
+
+const tour = $('tour-dialog');
+const tourKey = 'syncade.tour.seen';
+let tourPage = 0;
+let firstVisit = false;
+
+function showTourPage(page) {
+  tourPage = Math.max(0, Math.min(2, page));
+  for (let i = 0; i < 3; i++) {
+    $(`tour-slide-${i}`).hidden = i !== tourPage;
+    $(`tour-dot-${i}`).classList.toggle('current', i === tourPage);
+  }
+  $('tour-back').disabled = tourPage === 0;
+  const label = tourPage < 2 ? 'Next' : firstVisit ? 'Get started' : 'Done';
+  $('tour-next').setAttribute('aria-label', label);
+  $('tour-next').title = label;
+  $('tour-next').classList.toggle('finishing', tourPage === 2);
+  $('tour-finish').hidden = tourPage !== 2;
+  $('tour-finish').textContent = label;
+  if (tourPage === 0 && document.activeElement === $('tour-back')) $('tour-next').focus();
+}
+function openTour(intro = false) {
+  if (dialog.open || tour.open) return;
+  firstVisit = intro;
+  const dismiss = intro ? 'Skip' : 'Close';
+  $('tour-skip').setAttribute('aria-label', dismiss);
+  $('tour-skip').title = dismiss;
+  showTourPage(0);
+  tour.showModal();
+}
+function closeTour() {
+  tour.close();
+  if (firstVisit) {
+    firstVisit = false;
+    try { localStorage.setItem(tourKey, '1'); } catch { /* Storage may be disabled. */ }
+    openSetup();
+  }
+}
+function welcome() {
+  if (settings.configured || dialog.open || tour.open) return;
+  try {
+    if (localStorage.getItem(tourKey)) return openSetup();
+  } catch { /* Setup remains available without browser storage. */ }
+  openTour(true);
+}
+$('open-tour').onclick = () => openTour();
+$('tour-skip').onclick = closeTour;
+$('tour-next').onclick = () => tourPage === 2 ? closeTour() : showTourPage(tourPage + 1);
+$('tour-back').onclick = () => {
+  if (tourPage === 1) $('tour-next').focus();
+  showTourPage(tourPage - 1);
+};
+tour.addEventListener('cancel', event => { event.preventDefault(); closeTour(); });
+tour.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  showTourPage(tourPage + (event.key === 'ArrowLeft' ? -1 : 1));
+});
 $('close-setup').onclick = closeSetup; $('skip-setup').onclick = closeSetup;
 $('setup-back').onclick = () => { step--; message('setup-message'); renderStep(); };
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
@@ -71,6 +143,8 @@ function destination() {
 for (const radio of document.querySelectorAll('input[name="mode"]')) radio.onchange = () => { destination(); refreshSetupStatus(); };
 async function readSettings(fill = true) {
   settings = await api('/api/settings');
+  $('sync-panel').inert = !settings.configured;
+  $('open-setup').classList.toggle('needs-setup', !settings.configured);
   if (fill) {
     $('steam-url').value = settings.steam_url;
     $('notion-url').value = settings.notion_url;
@@ -81,24 +155,14 @@ async function readSettings(fill = true) {
     document.querySelector('input[name="mode"][value="connect"]').checked = true;
     destination();
   }
-  $('steam-status').textContent = settings.steam_ready ? 'Saved on this computer' : 'Not set up';
-  $('notion-status').textContent = settings.notion_ready ? 'Saved on this computer' : 'Not set up';
+  $('steam-status').textContent = settings.steam_ready ? 'Saved' : 'Not set up';
+  $('notion-status').textContent = settings.notion_ready ? 'Saved' : 'Not set up';
   const profileLink = $('steam-profile-link');
   profileLink.href = 'https://steamcommunity.com/my/';
   try {
     const url = new URL(settings.steam_url);
     if (['https:','http:'].includes(url.protocol) && ['steamcommunity.com','www.steamcommunity.com'].includes(url.hostname)) profileLink.href = url.href;
   } catch (_) { /* Keep the official signed-in-profile fallback. */ }
-  const notionLink = $('notion-destination-link');
-  notionLink.href = 'https://www.notion.so/';
-  let hasDestination = false;
-  try {
-    const url = new URL(settings.notion_url);
-    if (['https:','http:'].includes(url.protocol) && ['notion.so','www.notion.so','app.notion.com'].includes(url.hostname)) {
-      notionLink.href = url.href; hasDestination = true;
-    }
-  } catch (_) {}
-  $('tooltip-notion').textContent = hasDestination ? 'Open your Notion database' : 'Open Notion';
   refreshSetupStatus();
   controls();
 }
@@ -129,20 +193,97 @@ $('setup-form').onsubmit = async event => {
       $('steam-key').value = ''; $('notion-token').value = '';
       await readSettings();
       clearConfirmations();
-      closeSetup(); message('app-message','Setup saved on this computer.');
+      step = 0; steamVerified = false;
+      closeSetup(); message('app-message','Connections saved on this computer.');
     }
   } catch (error) { message('setup-message',error.message,true); }
   finally { working = false; renderStep(dialog.open); }
 };
 for (const id of ['steam-key','steam-url']) $(id).addEventListener('input',()=>{steamVerified=false;refreshSetupStatus();});
 for (const id of ['notion-token','notion-url']) $(id).addEventListener('input',refreshSetupStatus);
+let activeTab='library';
 function selectTab(tab) {
+  activeTab=tab;
+  $('category-picker').open=false;
   for (const name of ['library','manual','family']) {
+    $(`${name}-sheet`).classList.remove('sheet-enter');
     $(`${name}-view`).classList.toggle('hidden',name !== tab);
-    $(`tab-${name}`).setAttribute('aria-pressed',String(name === tab));
+    $(`tab-${name}`).setAttribute('aria-selected',String(name === tab));
+    $(`tab-${name}`).setAttribute('tabindex',name === tab ? '0' : '-1');
   }
+  fitFolderTabs();
 }
 $('tab-library').onclick = () => selectTab('library'); $('tab-manual').onclick = () => selectTab('manual'); $('tab-family').onclick = () => selectTab('family');
+const tabOrder=['library','family','manual'];
+// Keep the sloped edge the same physical width regardless of label length.
+function fitFolderTab(button, bounds) {
+  const svg=button.querySelector('.folder-shape');
+  const {width,left}=svg.getBoundingClientRect();
+  if(width<60)return false;
+  const cap=Math.min(34,Math.max(22,Math.round(width*.2)));
+  const curve=`V1 H${width-cap} L${width-1} 48`;
+  svg.setAttribute('viewBox',`0 0 ${width} 48`);
+  // Continue the selected outline along the paper's top edge in a single stroke.
+  const selected=button.getAttribute('aria-selected')==='true';
+  const edge=selected
+    ? `M${bounds.left-left+1} 52 V48 H1 ${curve} H${bounds.right-left-1} V52`
+    : `M1 48 ${curve}`;
+  svg.querySelector('.tab-edge').setAttribute('d',edge);
+  // Cover the lower half of neighboring strokes beneath the selected tab.
+  svg.querySelector('.tab-fill').setAttribute('d',`M1 48 ${curve} ${selected?'V50H1':''}Z`);
+  return true;
+}
+function fitFolderTabs(){
+  const tabs=$('tab-library').parentElement;
+  if(!tabs?.getBoundingClientRect)return;
+  const bounds=tabs.getBoundingClientRect();
+  const ready=tabOrder.every(name=>fitFolderTab($(`tab-${name}`),bounds));
+  tabs.toggleAttribute('data-outline',ready);
+}
+fitFolderTabs();
+if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(fitFolderTabs);
+  observer.observe($('tab-library').parentElement);
+  for(const name of tabOrder)observer.observe($(`tab-${name}`));
+}
+
+for(const name of tabOrder)$(`tab-${name}`).addEventListener('keydown',event=>{
+  let next;
+  if(event.key==='ArrowRight')next=tabOrder[(tabOrder.indexOf(name)+1)%3];
+  if(event.key==='ArrowLeft')next=tabOrder[(tabOrder.indexOf(name)+2)%3];
+  if(event.key==='Home')next=tabOrder[0];
+  if(event.key==='End')next=tabOrder[2];
+  if(next){event.preventDefault();selectTab(next);$(`tab-${next}`).focus();}
+});
+const workflowPhases={};
+for(const name of tabOrder)$(`${name}-sheet`).addEventListener('animationend',()=>{$(`${name}-sheet`).classList.remove('sheet-enter');});
+function getWorkflowPhase(name){return workflowPhases[name]||0;}
+function workflow(name, phase, status='running', detail='') {
+  const sheet=$(`${name}-sheet`);
+  if(sheet.classList.contains('hidden')){
+    sheet.classList.remove('hidden');
+    if(activeTab===name)sheet.classList.add('sheet-enter');
+  }
+  workflowPhases[name]=phase;
+  const host=$(`${name}-workflow`);host.classList.remove('hidden');host.replaceChildren();
+  const list=document.createElement('ol');list.className='workflow-steps';list.setAttribute('aria-label','Task stages');
+  ['Check','Review','Apply'].forEach((label,i)=>{
+    const item=document.createElement('li');
+    const state=i<phase?'complete':i===phase?status:status==='skipped'?'skipped':'pending';
+    item.setAttribute('data-state',state);
+    if(i===phase)item.setAttribute('aria-current','step');
+    const title=document.createElement('strong');title.textContent=`${i<phase?'✓':i+1}  ${label}`;
+    const note=document.createElement('span');note.textContent=i<phase?'':i===phase?({running:phase===1?'Awaiting review':'In progress',complete:'Complete',error:'Needs attention',skipped:'Complete',paused:'Paused',cancelling:'Cancelling'}[status]||status):status==='skipped'?'Not needed':'';
+    item.append(title,note);list.append(item);
+  });host.append(list);
+  if(detail){const note=document.createElement('p');note.className='hint';note.textContent=detail;host.append(note);}
+  const start=$(name==='library'?'check-updates':`${name}-preview`);
+  start.classList.toggle('primary',phase!==1);
+  if(phase===1)start.textContent='Check again';
+  else if(status!=='running')start.textContent='Start check';
+  if(name!=='library' && status==='running' && phase!==1){const bar=document.createElement('progress');bar.setAttribute('aria-label',phase===0?'Checking games':'Applying updates');host.append(bar);}
+}
+function resetWorkflow(name){$(`${name}-sheet`).classList.remove('sheet-enter');$(`${name}-sheet`).classList.add('hidden');delete workflowPhases[name];$(`${name}-workflow`).classList.add('hidden');const start=$(name==='library'?'check-updates':`${name}-preview`);start.classList.add('primary');start.textContent='Start check';}
 const fieldNames={'Steam 链接':'Store link','封面':'Artwork','游戏标签':'Tags',cover:'Page cover',icon:'Page icon'};
 const kinds={create:'New',update:'Fill missing details',unchanged:'No changes',failed:'Failed',created:'Added',updated:'Updated'};
 function renderManual(rows) {
@@ -157,19 +298,19 @@ function renderManual(rows) {
     body.append(title,detail);card.append(image,body);$('manual-rows').append(card);
   }
 }
-$('manual-ids').oninput=()=>{$('manual-apply').classList.add('hidden');$('manual-rows').replaceChildren();message('manual-message');};
+$('manual-ids').oninput=()=>{$('manual-apply').classList.add('hidden');$('manual-rows').replaceChildren();message('manual-message');resetWorkflow('manual');controls();};
 $('manual-preview').onclick=async()=>{
-  clearConfirmations();working=true;controls();$('manual-apply').classList.add('hidden');message('manual-message','Checking games. Large batches may take a few minutes…');
-  try { await post('/api/settings/connect?steam=false');const data=await post('/api/manual/preview',{app_ids:$('manual-ids').value});renderManual(data.rows);message('manual-message','Preview ready. Nothing has been changed.');$('manual-apply').classList.toggle('hidden',!data.rows.some(row=>['create','update'].includes(row.kind))); }
-  catch(error){message('manual-message',error.message,true)}finally{working=false;controls();}
+  clearConfirmations();$('manual-rows').replaceChildren();workflow('manual',0);working=true;controls();$('manual-apply').classList.add('hidden');message('manual-message');
+  try { await post('/api/settings/connect?steam=false');const data=await post('/api/manual/preview',{app_ids:$('manual-ids').value});renderManual(data.rows);workflow('manual',data.rows.some(row=>row.kind!=='unchanged')?1:0,data.rows.some(row=>row.kind!=='unchanged')?'running':'skipped');message('manual-message');if(data.rows.length&&data.rows.every(r=>r.kind==='unchanged'))celebrateSuccess('manual-message','All up to date!');$('manual-apply').classList.toggle('hidden',!data.rows.some(row=>['create','update'].includes(row.kind))); }
+  catch(error){workflow('manual',getWorkflowPhase('manual'),'error');message('manual-message',error.message,true)}finally{working=false;controls();}
 };
 $('manual-apply').onclick=async()=>{
-  working=true;controls();message('manual-message','Updating Notion. Keep this page open…');
-  try {const data=await post('/api/manual/apply');renderManual(data.rows);message('manual-message',`Finished: ${data.rows.filter(r=>r.kind==='created').length} added, ${data.rows.filter(r=>r.kind==='updated').length} updated, ${data.rows.filter(r=>r.kind==='failed').length} failed.`);}
-  catch(error){message('manual-message',error.message,true)}finally{working=false;$('manual-apply').classList.add('hidden');controls();}
+  workflow('manual',2);working=true;controls();$('manual-apply').classList.add('hidden');$('manual-rows').replaceChildren();message('manual-message');
+  try {const data=await post('/api/manual/apply');renderManual(data.rows);workflow('manual',2,data.rows.some(r=>r.kind==='failed')?'error':'complete');message('manual-message',`Finished: ${data.rows.filter(r=>r.kind==='created').length} added, ${data.rows.filter(r=>r.kind==='updated').length} updated, ${data.rows.filter(r=>r.kind==='failed').length} failed.`);if(data.rows.length&&data.rows.every(r=>['created','updated','unchanged'].includes(r.kind)))celebrateSuccess('manual-message','Library updated!',`${data.rows.filter(r=>r.kind==='created').length} added · ${data.rows.filter(r=>r.kind==='updated').length} updated`);}
+  catch(error){workflow('manual',getWorkflowPhase('manual'),'error');message('manual-message',error.message,true)}finally{working=false;$('manual-apply').classList.add('hidden');controls();}
 };
 controls();working=true;controls();
-readSettings().then(async()=>{working=false;controls();if(!settings.configured)openSetup();const state=await api('/api/updates/status');if(state.job)await watchUpdates(state);}).catch(error=>{working=false;controls();message('app-message',error.message,true);openSetup();});
+readSettings().then(async()=>{working=false;controls();welcome();const state=await api('/api/updates/status');if(state.job)await watchUpdates(state);}).catch(error=>{working=false;controls();message('app-message',error.message,true);if(!tour.open)openSetup();});
 
 function changeValue(value, field) {
   if (value === null || value === undefined || value === '') return 'Not set';
@@ -182,12 +323,17 @@ function changeValue(value, field) {
   return String(value);
 }
 function selectedCategories() { return [...document.querySelectorAll('input[name="update-category"]:checked')].map(input=>input.value); }
-function clearConfirmations(){
-  updatePlanReady=false;
-  for(const id of ['apply-updates','retry-updates','manual-apply','family-apply'])$(id).classList.add('hidden');
+function clearConfirmations(scope=null){
+  if(!scope||scope==='library')updatePlanReady=false;
+  for(const name of ['library','manual','family']){
+    if(scope&&scope!==name)continue;
+    if(workflowPhases[name]===1){resetWorkflow(name);message(name==='library'?'updates-message':`${name}-message`,'Run a new check to refresh these results.');}
+    for(const id of name==='library'?['apply-updates','retry-updates']:[`${name}-apply`])$(id).classList.add('hidden');
+  }
 }
 function updateOverview(data) {
-  for(const key of ['create','update','unchanged'])$(`count-${key}`).textContent=data?data[key]:'—';
+  $('check-overview').classList.toggle('hidden',!data || Boolean(!data.create && !data.update && !data.incomplete && !data.attention));
+  for(const key of ['create','update'])$(`count-${key}`).textContent=data?data[key]:'—';
 }
 function resultRow(item) {
   const article=document.createElement('article');article.className='change-row';
@@ -222,7 +368,7 @@ function renderUpdateGroups(groups, schemaChanges=[]) {
     count.textContent=group.status==='error'?'Not checked':`${group.count} ${group.count===1?'game':'games'} to update`;
     header.append(title,count);section.append(header);
     if(group.status==='error'||group.attention) {
-      const note=document.createElement('p');note.className='hint';note.textContent=group.message||`${group.attention} ${group.attention===1?'item needs':'items need'} attention.`;section.append(note);
+      const note=document.createElement('p');note.className='hint';note.textContent=group.message||`${group.attention} ${group.attention===1?'item':'items'} could not be checked.`;section.append(note);
     }
     const ready=group.rows.filter(row=>['create','update','repair','fill'].includes(row.kind));
     const other=group.rows.filter(row=>!['create','update','repair','fill'].includes(row.kind));
@@ -240,97 +386,140 @@ function renderUpdateGroups(groups, schemaChanges=[]) {
 }
 for(const input of document.querySelectorAll('input[name="update-category"]'))input.onchange=()=>{
   refreshCheckPreset();
-  clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
-  message('updates-message','Selection changed. Check updates to refresh the preview.');controls();
+  clearConfirmations('library');$('update-groups').replaceChildren();updateOverview(null);
+  resetWorkflow('library');$('update-progress').classList.add('hidden');message('updates-message');controls();
 };
+const categoryLabels={games:'Games & details',activity:'Playtime & last played',artwork:'Artwork & icons',tags:'Missing tags',prices:'Retail prices',achievements:'Achievements'};
 function refreshCheckPreset() {
-  const all=[...document.querySelectorAll('input[name="update-category"]')].every(input=>input.checked);
-  $('preset-quick').setAttribute('aria-pressed',String(all&&checkScanMode==='quick'));
-  $('preset-full').setAttribute('aria-pressed',String(all&&checkScanMode==='full'));
-  $('preset-custom').classList.toggle('hidden',all);
-  $('preset-description').textContent=(all?'':'Custom selection · ')+(checkScanMode==='quick'
-    ?'Quick scan: update games, playtime and achievements; fill missing prices, tags and artwork. Existing images are not rechecked.'
-    :'Full scan: refresh prices and achievements from Steam, verify all external image links, and fill missing tags. This takes longer.');
+  $('preset-quick').checked=checkScanMode==='quick';
+  $('preset-full').checked=checkScanMode==='full';
+  $('selected-tags').replaceChildren();
+  for(const input of document.querySelectorAll('input[name="update-category"]'))if(input.checked){
+    const chip=document.createElement('button');chip.type='button';chip.className='data-tag';
+    chip.textContent=categoryLabels[input.value]+' ×';chip.disabled=working||polling;
+    chip.setAttribute('aria-label','Remove '+categoryLabels[input.value]);
+    chip.onclick=()=>{input.checked=false;input.onchange();};$('selected-tags').append(chip);
+  }
+  if(!selectedCategories().length){const note=document.createElement('span');note.className='hint';note.textContent='Choose at least one data type';$('selected-tags').append(note);}
 }
 function selectCheckPreset(mode) {
   checkScanMode=mode;
-  for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=true;
-  clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
-  refreshCheckPreset();message('updates-message','Check preset changed. Run Check updates to refresh the preview.');controls();
+  clearConfirmations('library');$('update-groups').replaceChildren();updateOverview(null);resetWorkflow('library');$('update-progress').classList.add('hidden');
+  refreshCheckPreset();message('updates-message');controls();
 }
-$('preset-quick').onclick=()=>selectCheckPreset('quick');
-$('preset-full').onclick=()=>selectCheckPreset('full');
-function showUpdatePreview(data) {
+$('preset-quick').onchange=()=>selectCheckPreset('quick');
+$('preset-full').onchange=()=>selectCheckPreset('full');
+for(const [id,checked] of [['categories-all',true],['categories-clear',false]])$(id).onclick=()=>{
+  const inputs=[...document.querySelectorAll('input[name="update-category"]')];
+  inputs.forEach(input=>input.checked=checked);inputs[0].onchange();
+};
+refreshCheckPreset();
+function showUpdatePreview(data, celebrate=false) {
   if(['quick','full'].includes(data.scan_mode))checkScanMode=data.scan_mode;
   const checkedTypes=data.groups.map(group=>group.key).filter(Boolean);
   if(checkedTypes.length)for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=checkedTypes.includes(input.value);
   refreshCheckPreset();
-  updateOverview(data.overview);renderUpdateGroups(data.groups,data.schema_changes||[]);updatePlanReady=data.has_changes;
-  if(data.overview.incomplete)$('count-unchanged').textContent='—';
+  const groups=data.groups.map(group=>{
+    const rows=group.rows.filter(row=>row.kind!=='unavailable');
+    return {...group,rows,attention:Math.max(0,(group.attention||0)-(group.rows.length-rows.length))};
+  });
+  const attention=groups.reduce((total,group)=>total+group.attention,0);
+  const blocked=groups.some(group=>group.rows.some(row=>row.kind==='blocked'||row.kind==='unverified'));
+  updateOverview({...data.overview,attention});renderUpdateGroups(groups,data.schema_changes||[]);updatePlanReady=data.has_changes;
   $('apply-updates').classList.toggle('hidden',!updatePlanReady);
-  const issues=data.groups.some(group=>group.status==='error'||group.attention);
-  const attention=data.overview.attention||0;
-  message('updates-message',(data.has_changes?'Review the changes, then apply updates.':issues?'Review the items that need attention below.':'All checked games are up to date.')+(attention?` ${attention} games need attention; their existing data is kept.`:''));
+  const issues=Boolean(data.overview.incomplete||groups.some(group=>group.status==='error'||group.attention));
+  workflow('library',data.has_changes||blocked?1:0,data.has_changes||blocked?'running':'skipped');
+  $('update-progress').classList.add('hidden');
+  message('updates-message',issues?'Some Steam data could not be checked.':'');
+  if(!data.has_changes&&!issues){$('update-groups').replaceChildren();celebrateSuccess('updates-message','Everything is up to date!','',celebrate);}
+}
+function resetCancelledCheck() {
+  cancelRequested=null;queryJob=null;updatePlanReady=false;
+  checkScanMode='quick';
+  for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=true;
+  refreshCheckPreset();clearConfirmations('library');resetWorkflow('library');
+  $('update-progress').classList.add('hidden');$('update-groups').replaceChildren();updateOverview(null);
+  $('pause-query').classList.add('hidden');$('cancel-query').classList.add('hidden');
+  message('updates-message');controls();
 }
 function showUpdateProgress(job) {
+  const cancelling=job.status==='cancelling';
+  if(cancelling)cancelRequested=job.id;
+  workflow('library',job.mode==='check'?0:2,cancelling?'cancelling':job.status==='failed'?'error':job.status==='completed'?'complete':job.paused?'paused':'running');
   if(job.mode==='check'&&['quick','full'].includes(job.scan_mode)) {
     checkScanMode=job.scan_mode;
     if(job.categories)for(const input of document.querySelectorAll('input[name="update-category"]'))input.checked=job.categories.includes(input.value);
     refreshCheckPreset();
   }
   queryJob=job.mode==='check'&&job.status==='running'?job:null;
-  const pauseButton=$('pause-query');
+  const pauseButton=$('pause-query'),cancelButton=$('cancel-query');
   pauseButton.classList.toggle('hidden',!queryJob);
-  pauseButton.disabled=pausePending||!queryJob;
-  pauseButton.textContent=job.paused?'Resume query':'Pause query';
+  pauseButton.disabled=pausePending||!queryJob||Boolean(cancelRequested);
+  pauseButton.textContent=job.paused?'Resume':'Pause';
+  pauseButton.classList.toggle('primary',Boolean(job.paused));
   pauseButton.setAttribute('aria-pressed',String(Boolean(job.paused)));
+  cancelButton.classList.toggle('hidden',!queryJob&&!cancelling);
+  cancelButton.disabled=Boolean(cancelRequested)||pausePending;
+  cancelButton.textContent=cancelling?'Cancelling…':'Cancel';
   $('pause-query-note').classList.toggle('hidden',!queryJob||!job.paused);
   $('update-progress').classList.remove('hidden');
-  const checking=job.mode==='check';
-  const staged=checking&&job.stages?.length;
-  $('update-detail').classList.toggle('hidden',!staged);
-  if(staged)$('update-detail').textContent=`${job.name?job.name+' · ':''}${job.status==='completed'?'All selected stages completed':job.total?job.current+' of '+job.total+' items in this stage':job.stage===1?'Preparing this stage':'No items require checking in this stage'}`;
-  $('update-task').textContent=`${queryJob&&job.paused?'Paused · ':''}${job.task}${job.name?' · '+job.name:''}${job.total?' · '+job.current+' of '+job.total+(checking?' items':' games'):''}`;
+  const checking=job.mode==='check',staged=checking&&job.stages?.length;
+  $('update-detail').classList.toggle('hidden',!staged||cancelling);
+  if(staged)$('update-detail').textContent=`Step ${job.stage} of ${job.stages.length}`;
+  $('update-task').textContent=cancelling?'Cancelling check…':job.task;
   $('update-bar').max=Math.max(1,job.total);
   if(job.total)$('update-bar').value=job.current;else $('update-bar').removeAttribute('value');
   if(staged) {
-    $('update-task').textContent=`${job.paused?'Paused · ':''}${job.task} · Stage ${job.stage} of ${job.stages.length}`;
     $('update-bar').max=job.stages.length;
-    $('update-bar').value=job.status==='completed'?job.stages.length:Math.max(0,job.stage-1);
-    $('update-bar').setAttribute('aria-label','Check stages completed');
+    $('update-bar').value=job.status==='completed'?job.stages.length:Math.max(0,job.stage-1)+(job.total?Math.min(1,job.current/job.total):0);
+    $('update-bar').setAttribute('aria-label','Check progress');
   } else $('update-bar').setAttribute('aria-label','Games processed');
+  if(cancelling)$('update-bar').removeAttribute('value');
   const success=(job.created||0)+(job.updated||0), skipped=job.skipped||0;
-  $('update-success').textContent=checking?`${job.current} checked`:`${success} updated${skipped?' · '+skipped+' skipped':''}`;
-  $('update-remaining').textContent=job.total?`${Math.max(0,job.total-job.current)} remaining`:'';
+  $('update-success').textContent=cancelling?'':checking?(job.total?`${job.current} / ${job.total} checked`:''):`${success} updated${skipped?' · '+skipped+' skipped':''}`;
+  $('update-remaining').textContent=!cancelling&&job.name?job.name:'';
   $('update-failed').textContent=checking?'':`${(job.failures||[]).length} failed`;
 }
 $('pause-query').onclick=async()=>{
-  if(!queryJob||pausePending)return;
+  if(!queryJob||pausePending||cancelRequested)return;
   const requested=queryJob;
-  pausePending=true;$('pause-query').disabled=true;
+  pausePending=true;$('pause-query').disabled=true;$('cancel-query').disabled=true;
   try {
     const data=await post('/api/updates/pause',{job_id:requested.id,paused:!requested.paused});
     showUpdateProgress(data.job);
   }catch(error){message('updates-message',error.message,true)}
-  finally{pausePending=false;$('pause-query').disabled=!queryJob;}
+  finally{pausePending=false;$('pause-query').disabled=!queryJob;$('cancel-query').disabled=!queryJob;}
 };
-async function watchUpdates(initial=null) {
+$('cancel-query').onclick=async()=>{
+  if(!queryJob||cancelRequested)return;
+  cancelRequested=queryJob.id;
+  $('cancel-query').disabled=true;$('pause-query').disabled=true;
+  try {
+    const state=await post('/api/updates/cancel',{job_id:cancelRequested});
+    if(state.job)showUpdateProgress(state.job);else if(!polling)resetCancelledCheck();
+    if(!polling&&state.job)await watchUpdates(state);
+  }catch(error){cancelRequested=null;message('updates-message',error.message,true);$('cancel-query').disabled=!queryJob;$('pause-query').disabled=!queryJob;}
+};
+async function watchUpdates(initial=null, celebrate=false) {
   polling=true;controls();
   try {
     let state=initial;
     while(true) {
       state=state||await api('/api/updates/status');
       const job=state.job;
-      if(!job)return;
+      if(!job){if(cancelRequested)resetCancelledCheck();return;}
+      if(cancelRequested===job.id&&job.status!=='cancelling'){await new Promise(resolve=>setTimeout(resolve,250));state=null;continue;}
       showUpdateProgress(job);
-      if(job.status!=='running') {
+      if(!['running','cancelling'].includes(job.status)) {
         $('retry-updates').classList.toggle('hidden',!state.retry_available);
-        if(job.mode==='check'&&state.preview)showUpdatePreview(state.preview);
+        if(job.mode==='check'&&state.preview)showUpdatePreview(state.preview,celebrate&&job.status==='completed'&&!job.error);
         if(job.mode==='apply') {
           const rows=job.rows||[];
           $('update-groups').replaceChildren();
           rows.filter(row=>row.kind==='failed').forEach(row=>$('update-groups').append(resultRow(row)));
           message('updates-message',job.error||`Finished: ${job.created||0} added, ${job.updated||0} updated, ${job.skipped||0} skipped, ${(job.failures||[]).length} failed.${job.schema_updated?' '+job.schema_updated+' database properties prepared.':''}`,job.status==='failed');
+          if((job.failures||[]).length)workflow('library',2,'error');
+          if(job.status==='completed'&&!job.error&&!(job.failures||[]).length){$('check-overview').classList.add('hidden');$('update-progress').classList.add('hidden');celebrateSuccess('updates-message','Library updated!',`${job.created||0} added · ${job.updated||0} updated`,celebrate);}
         } else if(job.error)message('updates-message',job.error,true);
         return;
       }
@@ -340,24 +529,29 @@ async function watchUpdates(initial=null) {
 }
 $('check-updates').onclick=async()=>{
   const categories=selectedCategories();if(!categories.length)return;
-  working=true;controls();clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
+  workflow('library',0);$('category-picker').open=false;working=true;controls();clearConfirmations();$('update-groups').replaceChildren();updateOverview(null);
   $('check-updates').textContent='Checking…';
-  $('update-progress').classList.add('hidden');
-  message('updates-message','Checking selected types. First checks may take several minutes.');
+  $('update-progress').classList.remove('hidden');
+  $('update-task').textContent='Connecting…';$('update-detail').classList.add('hidden');$('pause-query').classList.add('hidden');$('cancel-query').classList.add('hidden');$('pause-query-note').classList.add('hidden');$('update-bar').removeAttribute('value');
+  for(const id of ['update-success','update-remaining','update-failed'])$(id).textContent='';
+  message('updates-message');
   try {
     const useSteam=categories.some(key=>['games','activity','achievements'].includes(key))||(categories.includes('artwork')&&settings.steam_ready);
     await post(useSteam?'/api/settings/connect':'/api/settings/connect?steam=false');
     const data=await post('/api/updates/check?background=true',{categories,scan_mode:checkScanMode});
-    if(data.job_id)await watchUpdates();else showUpdatePreview(data);
-  }catch(error){message('updates-message',error.message,true)}finally{working=false;$('check-updates').textContent='Check updates';controls();}
+    if(data.job_id)await watchUpdates(null,true);else showUpdatePreview(data,true);
+  }catch(error){$('update-progress').classList.add('hidden');workflow('library',0,'error');message('updates-message',error.message,true)}finally{working=false;$('check-updates').textContent=workflowPhases.library===1?'Check again':'Start check';controls();}
 };
 async function startUpdates(retry=false) {
-  working=true;clearConfirmations();controls();
-  message('updates-message',retry?'Retrying failed items…':'Applying reviewed updates…');
+  workflow('library',2);working=true;clearConfirmations();controls();
+  updateOverview(null);$('update-groups').replaceChildren();
+  $('update-progress').classList.remove('hidden');$('update-task').textContent='Applying updates…';$('update-detail').classList.add('hidden');$('update-bar').removeAttribute('value');
+  for(const id of ['update-success','update-remaining','update-failed'])$(id).textContent='';
+  message('updates-message');
   try {
     await post('/api/updates/apply?background=true'+(retry?'&retry=true':''));
-    await watchUpdates();
-  }catch(error){message('updates-message',error.message+' Refresh this page to reconnect to any running sync.',true)}
+    await watchUpdates(null,true);
+  }catch(error){workflow('library',2,'error');message('updates-message',error.message+' Refresh this page to reconnect to any running sync.',true)}
   finally{working=false;controls();}
 }
 $('apply-updates').onclick=()=>startUpdates();
@@ -368,8 +562,8 @@ for(const anchor of document.querySelectorAll('.tooltip-anchor')) {
 }
 document.addEventListener('keydown',event=>{if(event.key==='Escape')for(const anchor of document.querySelectorAll('.tooltip-anchor'))anchor.classList.add('tooltip-dismissed');});
 
-$('family-file').onchange=()=>{clearConfirmations();$('family-rows').replaceChildren();message('family-message');controls();};
-$('family-export-helper').onclick=event=>{event.preventDefault();message('family-message','Drag this link to your bookmarks bar first. Then open Steam Store and click that saved bookmark.');};
+$('family-file').onchange=()=>{clearConfirmations('family');$('family-rows').replaceChildren();message('family-message');resetWorkflow('family');controls();};
+$('family-export-helper').onclick=event=>{event.preventDefault();message('family-help-message','Drag this link to your bookmarks bar first. Then open Steam Store and click that saved bookmark.');};
 function renderFamily(rows) {
   $('family-rows').replaceChildren();
   for (const row of rows) {
@@ -386,7 +580,7 @@ $('family-preview').onclick=async()=>{
   const file=$('family-file').files[0];
   if(!file)return;
   if(file.size>10*1024*1024){message('family-message','Choose a file smaller than 10 MB.',true);return;}
-  working=true;controls();clearConfirmations();message('family-message','Checking the account and comparing your import with Notion. No changes are being written.');
+  workflow('family',0);working=true;controls();clearConfirmations();message('family-message');
   $('family-rows').replaceChildren();
   try{
     await post('/api/settings/connect');
@@ -395,12 +589,17 @@ $('family-preview').onclick=async()=>{
     if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Could not read this export.');
     renderFamily(data.rows);
     const c=data.counts;
+    workflow('family',c.create+c.update||c.blocked?1:0,c.create+c.update||c.blocked?'running':'skipped');
     message('family-message',`Account matched. ${c.create} new, ${c.update} updates, ${c.unchanged} unchanged, ${c.blocked} need attention. ${data.skipped_unplayed} unplayed games excluded.`);
     $('family-apply').classList.toggle('hidden',!(c.create+c.update));
-  }catch(error){message('family-message',error.message,true)}finally{working=false;controls();}
+    if(data.rows.length&&!c.create&&!c.update&&!c.blocked)celebrateSuccess('family-message','All up to date!');
+  }catch(error){workflow('family',getWorkflowPhase('family'),'error');message('family-message',error.message,true)}finally{working=false;controls();}
 };
 $('family-apply').onclick=async()=>{
-  working=true;controls();message('family-message','Importing family games. Keep this page open…');
-  try{const data=await post('/api/family/apply');renderFamily(data.rows);message('family-message',`${data.rows.filter(row=>row.kind==='created').length} added; ${data.rows.filter(row=>row.kind==='updated').length} updated; ${data.rows.filter(row=>row.kind==='unchanged').length} kept unchanged; ${data.rows.filter(row=>row.kind==='failed').length} failed.`);}
-  catch(error){message('family-message',error.message,true)}finally{working=false;$('family-apply').classList.add('hidden');controls();}
+  workflow('family',2);working=true;controls();$('family-apply').classList.add('hidden');$('family-rows').replaceChildren();message('family-message');
+  try{const data=await post('/api/family/apply');renderFamily(data.rows);workflow('family',2,data.rows.some(r=>r.kind==='failed')?'error':'complete');message('family-message',`${data.rows.filter(row=>row.kind==='created').length} added; ${data.rows.filter(row=>row.kind==='updated').length} updated; ${data.rows.filter(row=>row.kind==='unchanged').length} kept unchanged; ${data.rows.filter(row=>row.kind==='failed').length} failed.`);if(data.rows.length&&data.rows.every(r=>['created','updated','unchanged'].includes(r.kind)))celebrateSuccess('family-message','Library updated!',`${data.rows.filter(r=>r.kind==='created').length} added · ${data.rows.filter(r=>r.kind==='updated').length} updated`);}
+  catch(error){workflow('family',getWorkflowPhase('family'),'error');message('family-message',error.message,true)}finally{working=false;$('family-apply').classList.add('hidden');controls();}
 };
+
+document.addEventListener('click',event=>{if(!$('category-picker').contains(event.target))$('category-picker').open=false;});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')$('category-picker').open=false;});

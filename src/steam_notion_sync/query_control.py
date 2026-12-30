@@ -2,10 +2,16 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import threading
+import time
+
+
+class QueryCancelled(Exception):
+    """The user discarded a read-only check."""
 
 
 class QueryControl:
     def __init__(self):
+        self.cancelled = threading.Event()
         self.ready = threading.Event()
         self.ready.set()
 
@@ -15,8 +21,14 @@ class QueryControl:
     def resume(self):
         self.ready.set()
 
+    def cancel(self):
+        self.cancelled.set()
+        self.ready.set()
+
     def checkpoint(self):
         self.ready.wait()
+        if self.cancelled.is_set():
+            raise QueryCancelled()
 
 
 _active = ContextVar('syncade_query_control', default=None)
@@ -34,6 +46,15 @@ def checkpoint():
     control = current_control()
     if control is not None:
         control.checkpoint()
+
+
+def query_wait(seconds):
+    """Allow cancellation even during rate-limit backoff."""
+    control = current_control()
+    if control is None:
+        time.sleep(seconds)
+    elif control.cancelled.wait(seconds):
+        raise QueryCancelled()
 
 
 @contextmanager
