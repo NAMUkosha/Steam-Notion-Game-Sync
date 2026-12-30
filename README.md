@@ -9,9 +9,12 @@ Preview new games, playtime and achievements before you sync. Keep your own rati
 <p align="center">
   <strong><a href="https://github.com/NAMUkosha/Steam-Notion-Game-Sync/archive/refs/heads/main.zip">Download ZIP ↓</a></strong> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
   <a href="https://hissing-airship-78d.notion.site/Gaming-c20072b8461b42f1a5a2eb858a86ded3">Explore a sample library ↗</a>
 </p>
-<p align="center"><img src="src/steam_notion_sync/web_assets/static/tour-updates.png" width="640" alt="Syncade preview showing Cairn playtime increasing from 13.7 to 14.9 hours"></p>
+<p align="center">
+  <img src="docs/images/syncade-hero.png" width="100%" alt="A game card travels from a Steam arcade cabinet to a Notion gallery">
+</p>
 
 ## Quick start
 
@@ -19,18 +22,44 @@ Preview new games, playtime and achievements before you sync. Keep your own rati
 2. **Double-click the launcher.** Open **Open Sync.command** on macOS or **Open Sync.bat** on Windows. The first launch installs dependencies over the internet. Keep the terminal open while you use the [local app](http://127.0.0.1:8765/).
 3. **Connect Steam.** Enter your [Steam Web API key](https://steamcommunity.com/dev/apikey) and profile link. Make your profile and **Game details** public so Syncade can read your games.
 4. **Connect Notion.** Create an [internal integration](https://www.notion.so/my-integrations) with read, insert and update access. On an empty Notion page, add it under **••• → Connections**. In Syncade, paste the token, select **Create a new library**, paste the page link and choose **Create & save**.
-5. **Preview your first sync.** Leave **Quick** selected and choose **Start check**. Review the proposed changes, then choose **Apply updates**. Use **Open in Notion ↗** under **Connections** to see your library.
+5. **Sync your library.** Leave **Quick** selected and choose **Start check**. Review the proposed changes, then choose **Apply updates**. Open **Connections → Open in Notion ↗** to see your games.
 
 [Step-by-step connection help](docs/SETUP.md) · [Launcher troubleshooting](docs/REFERENCE.md#troubleshooting)
 
-## Make it yours
+## How it works
+
+Syncade compares Steam and Notion on your computer using each game's Steam AppID. When you choose **Apply updates**, it reads Notion again to avoid overwriting edits you made during review.
 
 <p align="center">
-  <img src="src/steam_notion_sync/web_assets/static/tour-library.png" width="48%" alt="Calendar view on desktop and games on a phone">
-  <img src="src/steam_notion_sync/web_assets/static/tour-dashboard.png" width="48%" alt="A custom Notion gallery with covers, tags and ratings">
+  <img src="docs/images/syncade-workflow.png" width="100%" alt="Steam and Notion feed a local check. You review and confirm changes before Syncade writes to Notion. The next manual sync reuses your saved connections.">
 </p>
 
-Syncade fills the database. You choose the layout in Notion. Try a [gallery with cover art](docs/REFERENCE.md#gallery-artwork) or a calendar based on the last time you played. Add your own notes, ratings and purchase prices at any time.
+### Review changes after you play
+
+Open Syncade again and choose **Start check**. Even when there are no new games, you can still update playtime and achievements. In this example, *Cairn* goes from **13.7 to 14.9 hours**.
+
+<p align="center">
+  <img src="src/steam_notion_sync/web_assets/static/tour-updates.png" width="600" alt="Review example with no new games and 32 games to update, including Cairn">
+</p>
+
+## Make it yours
+
+Choose **Open in Notion ↗** to build different views of the same database. Your ratings, reviews and play status stay in place across syncs.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="src/steam_notion_sync/web_assets/static/tour-dashboard.png" alt="Notion gallery with game covers, tags, play status and short reviews">
+      <p><strong>Build a gallery of favorites</strong></p>
+      Add a <strong>Gallery</strong> view and set <strong>Card preview</strong> to <code>封面</code> (cover). Show tags and reviews on each card, then sort by <code>评分</code> (rating). <a href="docs/REFERENCE.md#gallery-artwork">Gallery setup ↗</a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="src/steam_notion_sync/web_assets/static/tour-library.png" alt="A Recently played calendar on desktop and the same games in Notion on a phone">
+      <p><strong>See what you played recently</strong></p>
+      Add a <strong>Calendar</strong> view using <code>最近游玩</code> (last played). Each game appears on its most recent play date. Open the same library in Notion on your phone.
+    </td>
+  </tr>
+</table>
 
 ## FAQ
 
